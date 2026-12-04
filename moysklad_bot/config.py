@@ -1,0 +1,136 @@
+"""
+config.py — barcha sozlamalarni .env faylidan yuklaydi.
+Maxfiy kalitlar hech qachon kodda yozilmaydi.
+"""
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _get_admin_ids(raw: str) -> set[int]:
+    """ADMIN_IDS matnini ("123,456") raqamlar to'plamiga aylantiradi."""
+    ids = set()
+    for part in (raw or "").split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.add(int(part))
+    return ids
+
+
+# --- Telegram ---
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+ADMIN_IDS = _get_admin_ids(os.getenv("ADMIN_IDS", ""))
+
+# --- MoySklad ---
+MOYSKLAD_TOKEN = os.getenv("MOYSKLAD_TOKEN", "").strip()
+MOYSKLAD_BASE_URL = "https://api.moysklad.ru/api/remap/1.2"
+DEFAULT_ORGANIZATION_ID = os.getenv("DEFAULT_ORGANIZATION_ID", "").strip()
+DEFAULT_STORE_ID = os.getenv("DEFAULT_STORE_ID", "").strip()
+# Hujjatdagi "Тип оплаты" maxsus maydonining MoySklad'dagi nomi
+PAYMENT_ATTR_NAME = os.getenv("PAYMENT_ATTR_NAME", "Тип оплаты").strip()
+
+# --- Mini App (veb-ilova) ---
+# Telegram Mini App HTTPS manzili. Render'da RENDER_EXTERNAL_URL avtomatik beriladi.
+WEBAPP_URL = (os.getenv("WEBAPP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+PORT = int(os.getenv("PORT", "8080") or 8080)
+
+# --- Anthropic (Claude) ---
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6").strip()
+ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+
+# --- Avto-otgruzka (MoySklad webhook) ---
+# Webhook manzilini begonalardan himoyalovchi maxfiy so'z (harf va raqamlardan iborat)
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+
+# Otgruzka qaysi buyurtma holatida boshlanadi / otgruzka qaysi holatga o'tadi
+SHIP_TRIGGER_STATE = "Собран"          # buyurtma (zakaz pokupatelya) holati
+SHIP_DEMAND_STATE = "Точка"            # otgruzka holati (tasdiqlangandan keyin)
+
+# Nakladnoy: MoySklad'dagi chop etish shabloni nomi (Sozlamalar -> Chop etish shakllari). Qismi yetarli.
+INVOICE_TEMPLATE = os.getenv("INVOICE_TEMPLATE", "Накладная").strip()
+# MoySklad rasmiy nakladnoyi olinmasa: True — oddiy (o'zimizning) PDF chiqadi, False — sababi bilan xato ko'rsatiladi
+INVOICE_FALLBACK = os.getenv("INVOICE_FALLBACK", "0").strip().lower() in ("1", "true", "yes", "on")
+# Zakaz shu soatdan (Toshkent) keyin tushsa, otgruzka ertangi sana bilan yoziladi
+SHIP_CUTOFF_HOUR = int(os.getenv("SHIP_CUTOFF_HOUR", "19"))
+# «Abarot» bo'limi: kontragent teg yoki guruh nomi (faqat shular ko'rsatiladi)
+ABAROT_GROUP = os.getenv("ABAROT_GROUP", "свои").strip()
+# Kirim (Приемка) uchun nakladnoy shabloni
+# Otgruzkasiz zakazni chop etish shabloni (MoySklad: Заказ покупателя)
+INVOICE_TEMPLATE_ORDER = os.getenv("INVOICE_TEMPLATE_ORDER", "Заказ покупателя").strip()
+INVOICE_TEMPLATE_SUPPLY = os.getenv("INVOICE_TEMPLATE_SUPPLY", "Приходная накладная").strip()
+
+# Ombor nomi bo'yicha topiladi (ID ni qo'lda berish shart emas)
+SHIP_STORE_KEYWORD = "green life"
+SHIP_STORE_ID = os.getenv("SHIP_STORE_ID", "").strip()          # ixtiyoriy: aniq ID
+
+# Tashkilot qoidasi: shu kontragentlar -> HASANOV GOODS, qolganlari -> UNIGEL BIZNES
+AIRPORT_AGENTS = [
+    "Аэропорт (Cono)",
+    "Аэропорт Duty Free",
+    "Аэропорт Прилёт (Cono)",
+]
+ORG_AIRPORT_KEYWORD = "hasanov"
+ORG_OTHER_KEYWORD = "unigel"
+ORG_AIRPORT_ID = os.getenv("ORG_AIRPORT_ID", "").strip()        # ixtiyoriy: aniq ID
+ORG_OTHER_ID = os.getenv("ORG_OTHER_ID", "").strip()            # ixtiyoriy: aniq ID
+
+# Otgruzkadagi majburiy "Тип оплаты" maydonining qiymati (maydon nomi: PAYMENT_ATTR_NAME)
+PAYMENT_ATTR_VALUE = "Без оплаты"
+
+# --- Ma'lumotlar bazasi ---
+DB_PATH = os.getenv("DB_PATH", "bot.db").strip()
+
+
+def validate() -> list[str]:
+    """Majburiy sozlamalar ro'yxatidan yetishmayotganlarini qaytaradi."""
+    required = {
+        "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
+        "MOYSKLAD_TOKEN": MOYSKLAD_TOKEN,
+        "ANTHROPIC_API_KEY": ANTHROPIC_API_KEY,
+        "ADMIN_IDS": ADMIN_IDS,
+    }
+    return [name for name, value in required.items() if not value]
+
+# Feed Up tezkor zakaz: kontragent nomi shu so'z bilan boshlanadi; 1 uп = 4 xil mahsulot × FEEDUP_PER_PACK dona
+FEEDUP_PREFIX = os.getenv("FEEDUP_PREFIX", "Feed Up")
+FEEDUP_PER_PACK = float(os.getenv("FEEDUP_PER_PACK", "5"))
+FEEDUP_PRODUCTS = [x.strip() for x in os.getenv(
+    "FEEDUP_PRODUCTS", "Эскимо Манго New,Эскимо Маракуйя New,Эскимо Шоколадный New,Эскимо Ягодный New").split(",") if x.strip()]
+FEEDUP_STATE = os.getenv("FEEDUP_STATE", "Договор")      # Feed Up zakazlari shu holatda yaratiladi
+FEEDUP_ORG_KEYWORDS = [x.strip() for x in os.getenv("FEEDUP_ORG_KEYWORDS", "vertuno,вертуно,вертуна").split(",") if x.strip()]
+FEEDUP_PAYMENT = os.getenv("FEEDUP_PAYMENT", "Перечисление")
+
+# Avtomatik otgruzka: «свои» guruhidagi tochkalardan kelgan zakaz, AUTO_SHIP_DELAY_MIN daqiqadan keyin o'zi otgruzka bo'ladi
+# (shu vaqt ichida zakazni tahrirlash yoki «⏸ To'xtatish» bosish mumkin). O'chirish: AUTO_SHIP=0
+AUTO_SHIP = os.getenv("AUTO_SHIP", "1").strip().lower() not in ("0", "false", "no", "off", "")
+AUTO_SHIP_DELAY_MIN = float(os.getenv("AUTO_SHIP_DELAY_MIN", "10"))
+AUTO_SHIP_WINDOW_H = float(os.getenv("AUTO_SHIP_WINDOW_H", "24"))
+
+# «Только касса»: zakazda FAQAT shu mahsulotlar bo'lsa — zakaz holati avtomatik CASH_STATE ga o'tadi, otgruzka qilinmaydi
+CASH_PRODUCTS = [x.strip() for x in os.getenv("CASH_PRODUCTS", "Только Касса,Мешок для инкассации").split(",") if x.strip()]
+CASH_STATE = os.getenv("CASH_STATE", "Только касса").strip()
+
+# Standartlar (standards.json): «свои» tochkalari otgruzkasida miqdorlar standart qadamga yaxlitlanadi. O'chirish: STANDARDS=0
+STANDARDS = os.getenv("STANDARDS", "1").strip().lower() not in ("0", "false", "no", "off", "")
+STANDARDS_ALL = os.getenv("STANDARDS_ALL", "0").strip().lower() in ("1", "true", "yes", "on")   # 1 = barcha mijozlarga
+
+# Otgruzka yaratilgach zakaz (pokupatel) holati shunga o'tadi («Собран» → «Доставлен»). Bo'sh qoldirilsa — o'zgarmaydi.
+ORDER_DONE_STATE = os.getenv("ORDER_DONE_STATE", "Доставлен").strip()
+
+# «Доставлен» ga o'tkazish vaqti (Toshkent): otgruzka qilingan «Собран» zakazlar shu soatdan keyin «Доставлен» bo'ladi
+DELIVER_HOUR = int(os.getenv("DELIVER_HOUR", "18"))
+
+# Kechasi tushgan zakazlar shu soatgacha (Toshkent) kutadi va shu vaqtda birdan otgruzka bo'ladi. Bu vaqtdan keyin tushganlar —
+# AUTO_SHIP_DELAY_MIN daqiqadan keyin. Bo'sh qoldirilsa — kutish yo'q (hammasi AUTO_SHIP_DELAY_MIN dan keyin).
+AUTO_SHIP_AT = os.getenv("AUTO_SHIP_AT", "06:30").strip()
+
+# Viloyat nakladnoylari: narx turi (mahsulotdagi «Вилоят»), to'lov turi, otgruzka holati (bo'sh = o'zgartirilmaydi)
+VILOYAT_PRICE_TYPE = os.getenv("VILOYAT_PRICE_TYPE", "Вилоят")
+VILOYAT_PAYMENT = os.getenv("VILOYAT_PAYMENT", "Оплата наличными")
+VILOYAT_STATE = os.getenv("VILOYAT_STATE", "Вилоят")                 # oddiy viloyat tovarlari
+VILOYAT_STATE_KOND = os.getenv("VILOYAT_STATE_KOND", "Не оплачено")  # konditor tovarlari (jem, topping, chizkeyk...)
+VILOYAT_ORG_KEYWORDS = [k.strip().lower() for k in os.getenv("VILOYAT_ORG_KEYWORDS", "unigel").split(",") if k.strip()]
+VILOYAT_STORE_KEYWORDS = [k.strip().lower() for k in os.getenv("VILOYAT_STORE_KEYWORDS", "green life").split(",") if k.strip()]

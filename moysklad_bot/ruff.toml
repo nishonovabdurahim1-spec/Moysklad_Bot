@@ -1,0 +1,9 @@
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"e2e/*" = ["E401", "E402", "E702", "E731", "UP031"]   # ixtiyoriy brauzer-sinov skripti
+"tests/conftest.py" = ["E402"]                # muhit o'zgaruvchilari import'dan oldin o'rnatiladi

@@ -1,0 +1,231 @@
+"""Viloyat nakladnoylari: yuk xatidagi qisqa nomlar («СМЕС ВАН 20») → MoySklad tovarlari, narx va miqdor bilan.
+Lug'at (alias → tovar, narx, necha dona) va filiallar bazada saqlanadi, Mini ilovadan tahrirlanadi."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from difflib import SequenceMatcher
+from pathlib import Path
+
+import config
+import database
+import feedup
+import moysklad_api as api
+
+_SEED = Path(__file__).with_name("viloyat_seed.json")
+_TTL = 600
+_cache: dict[str, tuple[float, object]] = {}
+
+
+def clear_cache() -> None:
+    _cache.clear()
+
+
+KOND_WORDS = ("жэм", "жем", "топпинг", "топинг", "чиз", "кейк", "торт", "опера", "браун", "медовик", "сникерс", "пончик", "маффин", "прага",
+              "тарт", "рулет", "дисерт", "десерт", "капкейк", "меренга", "бисквит", "фондан", "набиу", "акосомбо", "баунти", "мистик",
+              "красний бархат", "чёрний лес", "черний лес", "пекан", "пай", "хамир", "каттафи", "шоко стакан", "чоко стакан", "карамел кейк")
+
+
+def guess_group(alias: str) -> str:
+    """Konditor tovari taxmini (jem, topping, tort, chizkeyk...). Foydalanuvchi tahrirlab o'zgartiradi."""
+    k = key(alias)
+    return "kond" if any(w in k for w in KOND_WORDS) else "vil"
+
+
+def ensure_seed() -> None:
+    """Boshlang'ich lug'at (Excel'dan) — bazada yo'q qatorlar qo'shiladi, mavjudlari va o'chirilganlari tegilmaydi (versiya bo'yicha, bir marta)."""
+    if not _SEED.exists():
+        return
+    data = json.loads(_SEED.read_text(encoding="utf-8"))
+    ver = int(data.get("version", 1))
+    if int(database.vil_meta_get("seed") or 0) >= ver:
+        return
+    have_i = {key(i["alias"]) for i in database.vil_items_all()}
+    have_b = {key(b["alias"]) for b in database.vil_branches_all()}
+    for it in data.get("items", []):
+        if key(it["alias"]) not in have_i:
+            database.vil_item_add_missing(it["alias"], it.get("product") or "", float(it.get("per") or 1), it.get("hint") or None)
+    for b in data.get("branches", []):
+        if key(b["alias"]) not in have_b:
+            database.vil_branch_set(b["alias"], b.get("agent") or "")
+    database.vil_meta_set("seed", str(ver))
+
+
+def _migrate_groups() -> None:
+    """Guruhi hali belgilanmagan tovarlarga taxminiy guruh qo'yiladi (bir marta)."""
+    if database.vil_meta_get("grp") == "1":
+        return
+    for it in database.vil_items_all():
+        if not it.get("grp"):
+            database.vil_item_set_group(it["alias"], guess_group(it["alias"]))
+    database.vil_meta_set("grp", "1")
+
+
+def key(s: str) -> str:
+    """Solishtirish kaliti: kichik harf, ё→е, lotin→kirill, vergul→nuqta, belgilarsiz (0,5 = 0.5)."""
+    s = (s or "").lower().replace("ё", "е").replace("э", "е").replace(",", ".")
+    s = re.sub(r"(?<=\d)\s*(?:л|l)\b\.?", "", s)
+    s = re.sub(r"[^\w\s.%+/]|_", " ", s)
+    s = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", s)
+    return feedup.to_cyr(" ".join(s.split()))
+
+
+def _ratio(a: str, b: str) -> float:
+    if not a or not b:
+        return 0.0
+    r = SequenceMatcher(None, a, b).ratio()
+    ta, tb = a.split(), b.split()
+    if ta and tb and all(any(x == y or (len(x) >= 3 and y.startswith(x)) for y in tb) for x in ta) and len(ta) == len(tb):
+        r = max(r, 0.9)
+    return r
+
+
+def match_alias(name: str, aliases: list[dict]) -> list[dict]:
+    """Eng yaqin lug'at qatorlari [{alias, score}] (kamayish tartibida, ≥0.6)."""
+    k = key(name)
+    ranked = sorted(({"alias": a["alias"], "score": 1.0 if key(a["alias"]) == k else round(_ratio(k, key(a["alias"])), 3)}
+                     for a in aliases), key=lambda x: -x["score"])
+    return [c for c in ranked[:6] if c["score"] >= 0.6]
+
+
+def split_products(s: str) -> list[str]:
+    return [p.strip() for p in (s or "").split(";") if p.strip()]
+
+
+def _same(a: str, b: str) -> bool:
+    return " ".join((a or "").lower().replace("ё", "е").split()) == " ".join((b or "").lower().replace("ё", "е").split())
+
+
+async def find_product(name: str) -> dict | None:
+    """MoySklad'dagi (arxivda bo'lmagan) tovar: nomi aynan mos kelsa — shu, aks holda faqat bitta natija bo'lsa — shu."""
+    ck = "p:" + name.lower()
+    hit = _cache.get(ck)
+    if hit and time.time() - hit[0] < _TTL:
+        return hit[1]  # type: ignore[return-value]
+    rows = [r for r in await api.search_products(name, limit=50) if not r.get("archived")]
+    row = next((r for r in rows if _same(r.get("name", ""), name)), None) or (rows[0] if len(rows) == 1 else None)
+    res = None
+    if row:
+        res = {"id": row.get("id") or row["meta"]["href"].rsplit("/", 1)[-1].split("?")[0], "name": row.get("name", name),
+               "price": api.get_product_price(row), "prices": api.prices_by_type(row),
+               "uom": (row.get("uom") or {}).get("name", "")}
+        _cache[ck] = (time.time(), res)
+    return res
+
+
+def _price(prod: dict, manual: float | None, agent_pt: str) -> tuple[float, str]:
+    if manual is not None:
+        return float(manual), "qo'lda"
+    for pt, src in ((config.VILOYAT_PRICE_TYPE, config.VILOYAT_PRICE_TYPE), (agent_pt, agent_pt)):
+        p = (prod.get("prices") or {}).get((pt or "").strip().lower())
+        if p:
+            return p, src
+    return prod["price"], "oddiy narx"
+
+
+async def find_agents(text: str) -> list[dict]:
+    """Filial → MoySklad kontragentlari. Avval lug'atdagi nom, bo'lmasa kiritilgan matn bo'yicha qidiriladi."""
+    text = (text or "").strip()
+    if not text:
+        return []
+    branches = database.vil_branches_all()
+    br = next((b for b in branches if key(b["alias"]) == key(text)), None)
+    query = (br["agent"] if br and br["agent"] else text)
+    rows = await api.search_counterparty(query, limit=30)
+    qk = key(query)
+    out = []
+    for r in rows:
+        nk = key(r.get("name", ""))
+        sc = 1.0 if nk == qk else max(_ratio(qk, nk), 0.7 if qk and qk in nk else 0)
+        out.append({"id": r.get("id") or r["meta"]["href"].rsplit("/", 1)[-1].split("?")[0], "name": r.get("name", "?"),
+                    "price_type": (r.get("priceType") or {}).get("name") or "", "score": round(sc, 3)})
+    out.sort(key=lambda x: -x["score"])
+    return [c for c in out[:6] if c["score"] >= 0.5]
+
+
+async def preview(branch: str, text: str, picks: dict | None = None, agent_id: str | None = None, groups: dict | None = None) -> dict:
+    ensure_seed()
+    _migrate_groups()
+    aliases = database.vil_items_all()
+    by_alias = {a["alias"]: a for a in aliases}
+    agents = await find_agents(branch) if branch.strip() else []
+    agent = next((a for a in agents if a["id"] == agent_id), None) if agent_id else None
+    if not agent and agents and (agents[0]["score"] >= 0.999 or len(agents) == 1 or agents[0]["score"] - agents[1]["score"] >= 0.1):
+        agent = agents[0]
+    pt = (agent or {}).get("price_type", "")
+    out, total = [], 0.0
+    for ln in feedup.parse_lines(text):
+        item = {"raw": ln["raw"], "qty": ln["packs"], "status": "ok", "alias": None, "candidates": [], "products": [], "error": None, "grp": "vil"}
+        name = ln["name"]
+        whole = match_alias(ln["raw"], aliases)
+        if ln["packs"] is None or ln["packs"] <= 0:
+            item["status"], item["error"] = "noqty", "Miqdor topilmadi (masalan: «СМЕС ВАН 20»)"
+            out.append(item)
+            continue
+        cands = match_alias(name, aliases)
+        if whole and whole[0]["score"] >= 0.999 and not (cands and cands[0]["score"] >= 0.999):
+            item["status"], item["error"] = "noqty", "Miqdor topilmadi"
+            out.append(item)
+            continue
+        item["candidates"] = cands
+        pick = (picks or {}).get(ln["raw"])
+        if pick and pick in by_alias:
+            chosen = pick
+        elif cands and (cands[0]["score"] >= 0.999 or (cands[0]["score"] >= 0.85 and (len(cands) == 1 or cands[0]["score"] - cands[1]["score"] >= 0.08))):
+            chosen = cands[0]["alias"]
+        else:
+            chosen = None
+        if not chosen:
+            item["status"] = "maybe" if cands else "none"
+            item["error"] = "Qaysi biri?" if cands else f"«{name}» lug'atda yo'q — «Tovarlar» bo'limidan qo'shing"
+            out.append(item)
+            continue
+        item["alias"] = chosen
+        a = by_alias[chosen]
+        g = (groups or {}).get(ln["raw"]) or a.get("grp") or "vil"
+        item["grp"] = "kond" if g == "kond" else "vil"
+        if not split_products(a["product"]):
+            item["status"] = "bad"
+            item["error"] = "MoySklad nomi hali yozilmagan — «Tovarlar» bo'limida to'ldiring"
+            item["hint"] = a.get("hint") or ""
+            out.append(item)
+            continue
+        qty = ln["packs"] * float(a["per"] or 1)
+        for pn in split_products(a["product"]):
+            prod = await find_product(pn)
+            if not prod:
+                item["status"] = "bad"
+                item["error"] = f"MoySklad'da «{pn}» topilmadi (arxivda yoki nomi o'zgargan)"
+                item["products"].append({"name": pn, "id": None, "qty": qty, "price": 0, "src": "", "sum": 0})
+                continue
+            price, src = _price(prod, a["price"], pt)
+            s = round(price * qty, 2)
+            total += s
+            item["products"].append({"id": prod["id"], "name": prod["name"], "qty": qty, "price": price, "src": src, "sum": s,
+                                     "uom": prod.get("uom", "")})
+        out.append(item)
+    totals = {"vil": 0.0, "kond": 0.0}
+    for it in out:
+        totals[it["grp"]] += sum(p["sum"] for p in it["products"])
+    return {"agent": agent, "agents": agents, "lines": out, "total": round(total, 2), "totals": {k: round(v, 2) for k, v in totals.items()},
+            "price_type": config.VILOYAT_PRICE_TYPE}
+
+
+async def check_items() -> list[dict]:
+    """Lug'atdagi har bir tovar MoySklad'da (arxivdan tashqari) borligini tekshiradi. [{alias, product, ok, suggestions}]"""
+    ensure_seed()
+    sem = asyncio.Semaphore(6)
+
+    async def one(a: dict) -> dict:
+        async with sem:
+            names, bad, sugg = split_products(a["product"]), [], []
+            for n in names:
+                if not await find_product(n):
+                    bad.append(n)
+                    rows = [r for r in await api.search_products(n, limit=8) if not r.get("archived")]
+                    sugg += [r["name"] for r in rows if r.get("name") not in sugg][:5]
+            return {"alias": a["alias"], "product": a["product"], "ok": not bad, "missing": bad, "suggestions": sugg[:6]}
+
+    return await asyncio.gather(*(one(a) for a in database.vil_items_all() if split_products(a["product"])))

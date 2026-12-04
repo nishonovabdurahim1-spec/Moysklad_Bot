@@ -1,0 +1,96 @@
+"""
+bot.py — MoySklad Telegram botining asosiy ishga tushirish fayli.
+
+Bitta jarayonda ikkita narsa ishlaydi:
+  - Telegram polling (chat)
+  - aiohttp veb-server (Mini App sahifasi, API va /health)
+
+Ishga tushirish:
+    python bot.py
+"""
+import asyncio
+import logging
+import sys
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import MenuButtonWebApp, WebAppInfo
+from aiohttp import web
+
+import config
+from database import init_db
+from handlers import all_routers
+from moysklad_api import close_session
+from webapp.api import create_app
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("bot")
+
+
+async def start_web_server(bot: Bot | None = None) -> web.AppRunner:
+    """Veb-serverni PORT da ishga tushiradi (Render port kutadi; Mini App shu yerdan xizmat qiladi)."""
+    runner = web.AppRunner(create_app(warm_cache=True, bot=bot))  # MoySklad ma'lumotnomalari oldindan yuklanadi
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", config.PORT).start()
+    logger.info("Veb-server ishga tushdi: port %s", config.PORT)
+    return runner
+
+
+async def setup_menu_button(bot: Bot) -> None:
+    """Chat yonidagi menyu tugmasini Mini App ga ulaydi (WEBAPP_URL berilgan bo'lsa)."""
+    if not config.WEBAPP_URL:
+        logger.warning("WEBAPP_URL berilmagan — Mini App tugmasi ko'rsatilmaydi.")
+        return
+    try:
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+            text="📱 Ilova", web_app=WebAppInfo(url=config.WEBAPP_URL)))
+    except Exception:
+        logger.exception("Menyu tugmasini o'rnatib bo'lmadi (WEBAPP_URL https:// bilan boshlanishi kerak)")
+
+
+async def main():
+    # 1) Majburiy sozlamalarni tekshirish
+    missing = config.validate()
+    if missing:
+        logger.error("Quyidagi sozlamalar .env da yetishmayapti: %s", ", ".join(missing))
+        logger.error(".env faylini to'ldiring (.env.example dan nusxa oling).")
+        sys.exit(1)
+
+    # 2) Bazani tayyorlash
+    init_db()
+
+    # 3) Bot va dispatcher
+    bot = Bot(
+        token=config.TELEGRAM_BOT_TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher(storage=MemoryStorage())
+
+    # 4) Routerlarni ulash
+    for r in all_routers:
+        dp.include_router(r)
+
+    if not config.WEBHOOK_SECRET:
+        logger.warning("WEBHOOK_SECRET berilmagan — avto-otgruzka webhook'i ishlamaydi (Render Environment ga qo'shing).")
+    runner = await start_web_server(bot)
+    try:
+        await setup_menu_button(bot)
+        logger.info("Bot ishga tushdi ✅  Adminlar: %s", config.ADMIN_IDS)
+        # 5) Polling (eski yangilanishlarni o'tkazib yuborib)
+        await bot.delete_webhook(drop_pending_updates=True)
+        await dp.start_polling(bot)
+    finally:
+        await runner.cleanup()
+        await close_session()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        logger.info("Bot to'xtatildi.")

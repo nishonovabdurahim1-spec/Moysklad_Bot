@@ -1,0 +1,360 @@
+"""
+database.py — SQLite bilan ishlash.
+Foydalanuvchi loglari va yaratilgan hujjatlar tarixini saqlaydi.
+"""
+import sqlite3
+import json
+import time
+from contextlib import contextmanager
+
+from config import DB_PATH
+
+
+# documents jadvaliga keyin qo'shilgan ustunlar (tarix ko'rinishi uchun)
+_DOC_EXTRA_COLUMNS = {
+    "user_name": "TEXT",      # kim yaratgan (Telegram ismi)
+    "source": "TEXT",         # chat | app
+    "counterparty": "TEXT",
+    "total": "REAL",          # jami summa (so'm)
+    "org_name": "TEXT",
+    "store_name": "TEXT",
+}
+
+
+@contextmanager
+def _conn():
+    """Har safar yangi ulanish ochib, avtomatik yopadigan yordamchi."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    """Bazani va jadvallarni (agar yo'q bo'lsa) yaratadi."""
+    with _conn() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS logs (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id    INTEGER,
+                action     TEXT,
+                payload    TEXT,
+                created_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id  INTEGER PRIMARY KEY,
+                org_id   TEXT,
+                store_id TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS documents (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id     INTEGER,
+                doc_type    TEXT,        -- supply | demand | loss
+                ms_id       TEXT,        -- MoySklad hujjat ID
+                ms_name     TEXT,        -- hujjat raqami
+                created_at  INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ship_orders (
+                order_id    TEXT PRIMARY KEY,   -- MoySklad buyurtma ID
+                order_name  TEXT,
+                status      TEXT,               -- pending | done | rejected
+                demand_name TEXT,
+                created_at  INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS announced_orders (
+                order_id   TEXT PRIMARY KEY,   -- yangi zakaz haqida xabar yuborilgan buyurtma
+                created_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS announce_msgs (
+                order_id   TEXT NOT NULL,       -- yangi zakaz xabari (keyin «otgruzka qilindi» deb yangilanadi)
+                chat_id    INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                text       TEXT,
+                PRIMARY KEY (order_id, chat_id, message_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS standards (
+                name TEXT PRIMARY KEY,           -- mahsulot nomi (MoySklad'dagi)
+                step REAL NOT NULL,              -- bitta qadam (pachka/korobka)
+                min  REAL,                       -- eng kam miqdor
+                up   REAL NOT NULL DEFAULT 0.5,  -- yuqoriga yaxlitlash chegarasi
+                unit TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vil_items (
+                alias   TEXT PRIMARY KEY,        -- yuk xatidagi qisqa nom
+                product TEXT NOT NULL,           -- MoySklad nomi (bir nechta bo'lsa «;» bilan)
+                per     REAL NOT NULL DEFAULT 1, -- 1 birlik = necha dona (ШАРИК: 1 soni = 3 dona)
+                price   REAL,                    -- qo'lda narx (bo'sh = MoySklad «Вилоят» narxi)
+                note    TEXT,
+                hint    TEXT,                    -- bot taklifi (MoySklad nomi), tasdiqlanmagan
+                grp     TEXT NOT NULL DEFAULT ''  -- '' / vil = viloyat, kond = konditor (alohida holat bilan)
+            )
+            """
+        )
+        for col in ("hint TEXT", "grp TEXT NOT NULL DEFAULT ''"):
+            try:
+                conn.execute(f"ALTER TABLE vil_items ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
+        conn.execute("CREATE TABLE IF NOT EXISTS vil_meta (k TEXT PRIMARY KEY, v TEXT)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vil_branches (
+                alias TEXT PRIMARY KEY,          -- yuk xatidagi filial nomi
+                agent TEXT NOT NULL DEFAULT ''   -- MoySklad kontragent nomi (bo'sh = alias bo'yicha qidiriladi)
+            )
+            """
+        )
+        # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
+        for name, sql_type in _DOC_EXTRA_COLUMNS.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE documents ADD COLUMN {name} {sql_type}")
+
+
+def log(user_id: int, action: str, payload: dict | None = None) -> None:
+    """Foydalanuvchi amalini logga yozadi."""
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO logs (user_id, action, payload, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, action, json.dumps(payload or {}, ensure_ascii=False), int(time.time())),
+        )
+
+
+def save_document(user_id: int, doc_type: str, ms_id: str, ms_name: str, *,
+                  user_name: str = "", source: str = "", counterparty: str = "",
+                  total: float = 0.0, org_name: str = "", store_name: str = "") -> None:
+    """Yaratilgan MoySklad hujjatini tarixga yozadi (kim, qachon, qayerdan, qancha)."""
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO documents (user_id, doc_type, ms_id, ms_name, created_at, "
+            "user_name, source, counterparty, total, org_name, store_name) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, doc_type, ms_id, ms_name, int(time.time()),
+             user_name[:100], source, counterparty[:200], float(total or 0),
+             org_name[:200], store_name[:200]),
+        )
+
+
+def list_documents(limit: int = 30, offset: int = 0, doc_type: str | None = None,
+                   user_id: int | None = None) -> list[dict]:
+    """Bot va ilova orqali yaratilgan hujjatlar, yangisi birinchi."""
+    where, args = [], []
+    if doc_type:
+        where.append("doc_type = ?")
+        args.append(doc_type)
+    if user_id is not None:
+        where.append("user_id = ?")
+        args.append(user_id)
+    sql = ("SELECT id, user_id, user_name, doc_type, ms_id, ms_name, created_at, source, "
+           "counterparty, total, org_name, store_name FROM documents"
+           + (" WHERE " + " AND ".join(where) if where else "")
+           + " ORDER BY id DESC LIMIT ? OFFSET ?")
+    with _conn() as conn:
+        rows = conn.execute(sql, (*args, limit, offset)).fetchall()
+    return [{
+        "id": r["id"], "user_id": r["user_id"], "user_name": r["user_name"] or "",
+        "type": r["doc_type"], "ms_id": r["ms_id"] or "", "name": r["ms_name"] or "",
+        "created_at": r["created_at"] or 0, "source": r["source"] or "",
+        "counterparty": r["counterparty"] or "", "total": r["total"] or 0.0,
+        "org_name": r["org_name"] or "", "store_name": r["store_name"] or "",
+    } for r in rows]
+
+
+def get_user_settings(user_id: int) -> dict:
+    """Foydalanuvchi oxirgi tanlagan tashkilot va ombor ID lari."""
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT org_id, store_id FROM user_settings WHERE user_id = ?", (user_id,)
+        ).fetchone()
+    return {"org_id": row["org_id"], "store_id": row["store_id"]} if row else {}
+
+
+def set_user_setting(user_id: int, field: str, value: str) -> None:
+    """field: 'org_id' yoki 'store_id'. Tanlovni eslab qoladi."""
+    if field not in ("org_id", "store_id"):
+        raise ValueError(field)
+    with _conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,))
+        conn.execute(f"UPDATE user_settings SET {field} = ? WHERE user_id = ?", (value, user_id))
+
+
+# ----------------------------------------------------------------------
+# Avto-otgruzka: qaysi buyurtma uchun xabar yuborilgani / otgruzka qilingani
+# ----------------------------------------------------------------------
+def ship_claim(order_id: str, order_name: str = "") -> bool:
+    """Buyurtmani 'xabar yuborildi' deb belgilaydi. Allaqachon belgilangan bo'lsa False."""
+    with _conn() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO ship_orders (order_id, order_name, status, created_at) "
+            "VALUES (?, ?, 'pending', ?)",
+            (order_id, order_name, int(time.time())),
+        )
+        return cur.rowcount == 1
+
+
+def ship_get(order_id: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM ship_orders WHERE order_id = ?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def ship_set_status(order_id: str, status: str, demand_name: str | None = None) -> None:
+    with _conn() as conn:
+        if demand_name is not None:
+            conn.execute("UPDATE ship_orders SET status = ?, demand_name = ? WHERE order_id = ?",
+                         (status, demand_name, order_id))
+        else:
+            conn.execute("UPDATE ship_orders SET status = ? WHERE order_id = ?", (status, order_id))
+
+
+def ship_forget(order_id: str) -> None:
+    """Buyurtma «Собран» dan chiqsa yozuvni o'chiramiz (qayta «Собран» bo'lsa yana so'raydi)."""
+    with _conn() as conn:
+        conn.execute("DELETE FROM ship_orders WHERE order_id = ? AND status != 'done'", (order_id,))
+
+
+def announce_claim(order_id: str) -> bool:
+    """Yangi zakaz haqida xabar yuborishni "band qiladi". Allaqachon band bo'lsa False (takrorlanmaydi)."""
+    with _conn() as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO announced_orders (order_id, created_at) VALUES (?, ?)",
+                           (order_id, int(time.time())))
+        return cur.rowcount == 1
+
+
+def announce_msg_add(order_id: str, chat_id: int, message_id: int, text: str) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO announce_msgs (order_id, chat_id, message_id, text) VALUES (?, ?, ?, ?)",
+                     (order_id, chat_id, message_id, text))
+        conn.execute("DELETE FROM announce_msgs WHERE rowid IN (SELECT rowid FROM announce_msgs ORDER BY rowid DESC LIMIT -1 OFFSET 2000)")
+
+
+def announce_msgs(order_id: str) -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM announce_msgs WHERE order_id = ?", (order_id,))]
+
+
+def announce_release(order_id: str) -> None:
+    """Xabar yuborib bo'lmasa — belgini olib tashlaymiz (keyingi tekshiruvda qayta uriniladi)."""
+    with _conn() as conn:
+        conn.execute("DELETE FROM announced_orders WHERE order_id = ?", (order_id,))
+
+
+# ----------------------------------------------------------------------
+# Standartlar (mahsulot qadamlari) — Mini ilovadan tahrirlanadi
+# ----------------------------------------------------------------------
+def standards_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT name, step, min, up, unit FROM standards ORDER BY lower(name)")]
+
+
+def standards_count() -> int:
+    with _conn() as conn:
+        return conn.execute("SELECT COUNT(*) FROM standards").fetchone()[0]
+
+
+def standard_set(name: str, step: float, minimum: float | None, up: float, unit: str | None) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT INTO standards (name, step, min, up, unit) VALUES (?, ?, ?, ?, ?) "
+                     "ON CONFLICT(name) DO UPDATE SET step=excluded.step, min=excluded.min, up=excluded.up, unit=excluded.unit",
+                     (name, step, minimum, up, unit))
+
+
+def standard_delete(name: str) -> None:
+    with _conn() as conn:
+        conn.execute("DELETE FROM standards WHERE name = ?", (name,))
+
+
+# ----------------------------------------------------------------------
+# Viloyat: tovar va filial lug'ati
+# ----------------------------------------------------------------------
+def vil_items_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT alias, product, per, price, note, hint, grp FROM vil_items ORDER BY lower(alias)")]
+
+
+def vil_item_set(alias: str, product: str, per: float, price: float | None, note: str | None, grp: str = "vil") -> None:
+    with _conn() as conn:
+        conn.execute("INSERT INTO vil_items (alias, product, per, price, note, grp) VALUES (?, ?, ?, ?, ?, ?) "
+                     "ON CONFLICT(alias) DO UPDATE SET product=excluded.product, per=excluded.per, price=excluded.price, note=excluded.note, grp=excluded.grp",
+                     (alias, product, per, price, note, grp))
+
+
+def vil_item_set_group(alias: str, grp: str) -> None:
+    with _conn() as conn:
+        conn.execute("UPDATE vil_items SET grp = ? WHERE alias = ?", (grp, alias))
+
+
+def vil_item_delete(alias: str) -> None:
+    with _conn() as conn:
+        conn.execute("DELETE FROM vil_items WHERE alias = ?", (alias,))
+
+
+def vil_branches_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT alias, agent FROM vil_branches ORDER BY lower(alias)")]
+
+
+def vil_branch_set(alias: str, agent: str) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT INTO vil_branches (alias, agent) VALUES (?, ?) ON CONFLICT(alias) DO UPDATE SET agent=excluded.agent",
+                     (alias, agent))
+
+
+def vil_branch_delete(alias: str) -> None:
+    with _conn() as conn:
+        conn.execute("DELETE FROM vil_branches WHERE alias = ?", (alias,))
+
+
+def vil_meta_get(k: str) -> str | None:
+    with _conn() as conn:
+        r = conn.execute("SELECT v FROM vil_meta WHERE k = ?", (k,)).fetchone()
+        return r[0] if r else None
+
+
+def vil_meta_set(k: str, v: str) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT INTO vil_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+
+def vil_item_add_missing(alias: str, product: str, per: float, hint: str | None, grp: str = "") -> bool:
+    """Lug'atda yo'q bo'lsa qo'shadi (mavjudni o'zgartirmaydi)."""
+    with _conn() as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO vil_items (alias, product, per, hint, grp) VALUES (?, ?, ?, ?, ?)", (alias, product, per, hint, grp))
+        return cur.rowcount > 0
+
+
+def vil_branch_add_missing(alias: str) -> bool:
+    with _conn() as conn:
+        return conn.execute("INSERT OR IGNORE INTO vil_branches (alias, agent) VALUES (?, '')", (alias,)).rowcount > 0

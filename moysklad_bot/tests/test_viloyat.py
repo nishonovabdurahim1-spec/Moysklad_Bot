@@ -1,0 +1,134 @@
+import asyncio
+
+import pytest
+
+import database
+import moysklad_api as api
+import viloyat
+
+PRODUCTS = {
+    "Смесь Ванильный": (30000, False), "Смесь Шоколадный": (30000, False), "Соус Малина": (20000, False), "Соус Шоколад": (21000, False),
+    "Ягодное (Шарик)": (25000, False), "Старый тавар": (1000, True),
+}
+
+
+@pytest.fixture(autouse=True)
+def fake(monkeypatch):
+    viloyat.clear_cache()
+    database.vil_meta_set("seed", "999")                      # boshlang'ich lug'at testga aralashmasin
+    database.vil_item_set("СМЕС ВАН", "Смесь Ванильный", 1, None, None)
+    database.vil_item_set("СМЕС ШОК", "Смесь Шоколадный", 1, 31000, None)
+    database.vil_item_set("СОУС М/Ш", "Соус Малина;Соус Шоколад", 1, None, None)
+    database.vil_item_set("ШАРИК", "Ягодное (Шарик)", 3, None, None)
+    database.vil_item_set("КОЛА 0.5", "Старый тавар", 1, None, None)
+    database.vil_branch_set("ЗОМИН", "Зомин филиал")
+
+    async def sp(q, limit=5):
+        return [{"id": "p" + str(i), "name": n, "archived": arch, "meta": {"href": f"x/p{i}"},
+                 "salePrices": [{"value": 99900, "priceType": {"name": "Цена продажи"}}, {"value": v * 100, "priceType": {"name": "Вилоят"}}]}
+                for i, (n, (v, arch)) in enumerate(PRODUCTS.items()) if q.lower() in n.lower()]
+
+    async def sc(q, limit=5):
+        rows = [("Зомин филиал", "Вилоят"), ("Бухоро филиал", "")]
+        return [{"id": f"c{i}", "name": n, "meta": {"href": f"x/c{i}"}, "priceType": {"name": pt}} for i, (n, pt) in enumerate(rows) if q.lower() in n.lower()]
+    monkeypatch.setattr(api, "search_products", sp)
+    monkeypatch.setattr(api, "search_counterparty", sc)
+
+
+def run(branch, text, **kw):
+    return asyncio.run(viloyat.preview(branch, text, **kw))
+
+
+def test_key_normalizes():
+    assert viloyat.key("ШАРИК 0,5") == viloyat.key("шарик 0.5") == "шарик 0.5"
+    assert viloyat.key("smes van") == viloyat.key("СМЕС ВАН")
+
+
+def test_basic_prices_and_total():
+    r = run("ЗОМИН", "СМЕС ВАН 20\nСМЕС ШОК 10")
+    assert r["agent"]["name"] == "Зомин филиал"
+    a, b = r["lines"]
+    assert a["status"] == "ok" and a["products"][0]["price"] == 30000 and a["products"][0]["src"] == "Вилоят"
+    assert b["products"][0]["price"] == 31000 and b["products"][0]["src"] == "qo'lda"      # qo'lda narx ustun
+    assert r["total"] == 20 * 30000 + 10 * 31000
+
+
+def test_per_multiplier_and_multi_products():
+    r = run("ЗОМИН", "ШАРИК 6\nсоус м/ш 2")
+    assert r["lines"][0]["products"][0]["qty"] == 18          # 6 soni × 3 dona
+    names = [p["name"] for p in r["lines"][1]["products"]]
+    assert names == ["Соус Малина", "Соус Шоколад"] and all(p["qty"] == 2 for p in r["lines"][1]["products"])
+
+
+def test_errors_unknown_noqty_archived():
+    r = run("ЗОМИН", "НОНОНО 3\nСМЕС ВАН\nКОЛА 0.5 2")
+    by = {x["raw"]: x for x in r["lines"]}
+    assert by["НОНОНО 3"]["status"] == "none"
+    assert by["СМЕС ВАН"]["status"] == "noqty"
+    assert by["КОЛА 0.5 2"]["status"] == "bad"                # MoySklad'da faqat arxivdagi
+
+
+def test_decimal_alias_not_mistaken_for_qty():
+    database.vil_item_set("ШАРИК 0.5", "Смесь Ванильный", 1, None, None)
+    r = run("ЗОМИН", "ШАРИК 0,5 4")
+    assert r["lines"][0]["alias"] == "ШАРИК 0.5" and r["lines"][0]["qty"] == 4
+
+
+def test_picks_resolve_ambiguity():
+    r = run("ЗОМИН", "смес 5")
+    assert r["lines"][0]["status"] == "maybe" and len(r["lines"][0]["candidates"]) >= 2
+    r = run("ЗОМИН", "смес 5", picks={"смес 5": "СМЕС ШОК"})
+    assert r["lines"][0]["status"] == "ok" and r["lines"][0]["alias"] == "СМЕС ШОК"
+
+
+def test_unknown_branch():
+    r = run("Нетакой", "СМЕС ВАН 1")
+    assert r["agent"] is None and r["agents"] == []
+
+
+def test_seed_merges_without_overwriting():
+    database.vil_meta_set("seed", "0")
+    database.vil_item_set("ШАРИК", "Мой ручной тавар", 3, 5000, "izoh")           # qo'lda yozilgan — o'zgarmasligi kerak
+    viloyat.ensure_seed()
+    items = {i["alias"]: i for i in database.vil_items_all()}
+    assert len(items) > 500 and len(database.vil_branches_all()) > 250
+    assert items["ШАРИК"]["product"] == "Мой ручной тавар" and items["ШАРИК"]["price"] == 5000
+    assert any(not i["product"] for i in items.values())                          # yozilmagan nomlar ham qo'shildi
+    assert any(i["hint"] for i in items.values())                                 # bot takliflari bilan
+    assert next(i for i in items.values() if i["alias"] == "СОУС М/Ш")["product"] == "Соус Малина;Соус Шоколад"
+    n = len(items)
+    database.vil_item_delete("СМЕС БАН")
+    viloyat.ensure_seed()                                                         # versiya o'zgarmagan — qayta qo'shilmaydi
+    assert len(database.vil_items_all()) == n - 1
+
+
+def test_unmapped_item_is_error_with_hint():
+    database.vil_item_add_missing("ПЕЧЕНИЕ", "", 1, "Печенье Орео")
+    r = run("ЗОМИН", "ПЕЧЕНИЕ 3")
+    l = r["lines"][0]
+    assert l["status"] == "bad" and "yozilmagan" in l["error"] and l["hint"] == "Печенье Орео" and r["total"] == 0
+
+
+def test_check_items():
+    r = {i["alias"]: i for i in asyncio.run(viloyat.check_items())}
+    assert r["СМЕС ВАН"]["ok"] and not r["КОЛА 0.5"]["ok"]
+    database.vil_item_add_missing("БОШ", "", 1, None)
+    assert "БОШ" not in {i["alias"] for i in asyncio.run(viloyat.check_items())}      # yozilmaganlar tekshirilmaydi
+
+
+def test_groups_konditor_and_override():
+    assert viloyat.guess_group("ЖЭМ КЛУБНИКА") == "kond" and viloyat.guess_group("ЧИЗКЕЙК") == "kond" and viloyat.guess_group("СМЕС ВАН") == "vil"
+    database.vil_item_set("ЖЭМ КЛУБНИКА", "Смесь Ванильный", 1, None, None, "kond")
+    r = run("ЗОМИН", "СМЕС ВАН 2\nЖЭМ КЛУБНИКА 3")
+    assert [l["grp"] for l in r["lines"]] == ["vil", "kond"]
+    assert r["totals"] == {"vil": 60000, "kond": 90000}
+    r = run("ЗОМИН", "СМЕС ВАН 2\nЖЭМ КЛУБНИКА 3", groups={"СМЕС ВАН 2": "kond"})        # konditorga oddiy tovar ham berish mumkin
+    assert [l["grp"] for l in r["lines"]] == ["kond", "kond"] and r["totals"]["vil"] == 0
+
+
+def test_migrate_assigns_groups_once():
+    database.vil_item_add_missing("ТОРТ ОПЕРА", "X", 1, None)
+    database.vil_item_add_missing("НОН КИЧ", "Y", 1, None)
+    viloyat._migrate_groups()
+    g = {i["alias"]: i["grp"] for i in database.vil_items_all()}
+    assert g["ТОРТ ОПЕРА"] == "kond" and g["НОН КИЧ"] == "vil"
