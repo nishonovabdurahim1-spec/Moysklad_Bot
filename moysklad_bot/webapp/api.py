@@ -34,10 +34,12 @@ logger = logging.getLogger(__name__)
 # aiohttp 3.9+ da AppKey; RequestKey faqat yangiroq versiyalarda (eskilarida oddiy kalit ishlaydi)
 BOT_TOKEN = web.AppKey("bot_token", str)
 ADMIN_IDS = web.AppKey("admin_ids", set)
+WORKER_IDS = web.AppKey("worker_ids", set)
 DONE = web.AppKey("done", dict)
 INFLIGHT = web.AppKey("inflight", set)
 WARMER = web.AppKey("warmer", asyncio.Task)
 BOT = web.AppKey("bot", object)
+ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
 USER_ID = web.RequestKey("user_id", int) if hasattr(web, "RequestKey") else "user_id"
 USER_NAME = web.RequestKey("user_name", str) if hasattr(web, "RequestKey") else "user_name"
 
@@ -85,6 +87,17 @@ def _display_name(user: dict) -> str:
     return str(user["id"])
 
 
+# Ishchi (WORKER_IDS) uchun ruxsat etilgan yo'llar. Qolgani (zakazni o'zgartirish, otgruzka, standartlar, sozlamalar...) — 403.
+_WORKER_GET = re.compile(r"^/api/(bootstrap|products|counterparties|orders|ship-orders|demands|abarot|viloyat|product-image/[^/]+|orders/[^/]+|docs/[^/]+/[^/]+)$")
+_WORKER_POST = {"/api/viloyat/parse", "/api/documents"}
+
+
+def worker_allowed(method: str, path: str) -> bool:
+    if method == "GET":
+        return bool(_WORKER_GET.match(path))
+    return method == "POST" and path in _WORKER_POST
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     if request.path.startswith("/api/"):
@@ -95,7 +108,13 @@ async def auth_middleware(request: web.Request, handler):
             user = validate_init_data(header[4:], request.app[BOT_TOKEN])
         except AuthError as e:
             return _err(401, str(e))
-        if user["id"] not in request.app[ADMIN_IDS]:
+        if user["id"] in request.app[ADMIN_IDS]:
+            request[ROLE] = "admin"
+        elif user["id"] in request.app[WORKER_IDS]:
+            request[ROLE] = "worker"
+            if not worker_allowed(request.method, request.path):       # ishchi: faqat ko'rish + Viloyat nakladnoyi
+                return _err(403, "Bu amal faqat admin uchun.")
+        else:
             return _err(403, "Sizda ruxsat yo'q.")
         request[USER_ID] = user["id"]
         request[USER_NAME] = _display_name(user)
@@ -177,6 +196,7 @@ async def bootstrap(request: web.Request) -> web.Response:
         "store_id": store["id"] if store else None,
         "payments": payments,
         "warnings": warnings,             # qaysi qismlar yuklanmadi (ilova ishlashda davom etadi)
+        "role": request.get(ROLE, "admin"),
         "order_rule": org_rule(orgs),     # zakaz uchun tashkilot qoidasi (aeroport -> HASANOV GOODS, qolgani -> UNIGEL)
     })
 
@@ -291,6 +311,8 @@ async def create_doc(request: web.Request) -> web.Response:
     """Hujjat yaratadi. `request_id` orqali ikki marta yuborishdan himoyalangan."""
     body = await _json(request)
     app = request.app
+    if request.get(ROLE) == "worker" and not (body.get("viloyat") and body.get("direction") == "demand"):
+        return _err(403, "Ishchi faqat Viloyat nakladnoyini yoza oladi.")
     rid = str(body.get("request_id") or "")
     if not rid:
         return _err(400, "request_id kerak.")
@@ -522,7 +544,7 @@ async def _stop_warmer(app: web.Application) -> None:
             await task
 
 
-def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None,
+def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, worker_ids: set[int] | None = None,
                warm_cache: bool = False, bot=None) -> web.Application:
     """warm_cache=True bo'lsa, server yonganda va keyin har WARM_INTERVAL soniyada kesh isitiladi."""
     app = web.Application(middlewares=[error_middleware, auth_middleware])
@@ -533,6 +555,7 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None,
         app.on_cleanup.append(_stop_warmer)
     app[BOT_TOKEN] = bot_token if bot_token is not None else config.TELEGRAM_BOT_TOKEN
     app[ADMIN_IDS] = admin_ids if admin_ids is not None else config.ADMIN_IDS
+    app[WORKER_IDS] = worker_ids if worker_ids is not None else config.WORKER_IDS
     app[DONE] = {}        # request_id -> (vaqt, natija)
     app[INFLIGHT] = set()
     app.add_routes([

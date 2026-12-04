@@ -368,6 +368,11 @@ async def _notify(bot, text: str, order_id: str | None = None) -> None:
                                    reply_markup=ship_kb(order_id) if order_id else None)
         except Exception:
             logger.exception("Adminga (%s) xabar yuborib bo'lmadi", admin_id)
+    for wid in config.WORKER_IDS:            # ishchilar: faqat xabar, tugmasiz
+        try:
+            await bot.send_message(wid, text)
+        except Exception:
+            logger.exception("Ishchiga (%s) xabar yuborib bo'lmadi", wid)
 
 
 async def handle_order(bot, order_id: str) -> None:
@@ -410,6 +415,11 @@ async def handle_new_order(bot, order_id: str) -> None:
                                            disable_notification=True)
                 except Exception:
                     logger.exception("Adminga (%s) xabar yuborib bo'lmadi", admin_id)
+            for wid in config.WORKER_IDS:
+                try:
+                    await bot.send_message(wid, f"{note}\n\n💵 Holati «{config.CASH_STATE}» ga o'tkazildi.", disable_notification=True)
+                except Exception:
+                    logger.exception("Ishchiga (%s) xabar yuborib bo'lmadi", wid)
             return
     except Exception:
         logger.exception("«Только касса» tekshiruvi bajarilmadi — zakaz oddiy tartibda e'lon qilinadi")
@@ -437,6 +447,12 @@ async def handle_new_order(bot, order_id: str) -> None:
             database.announce_msg_add(order_id, admin_id, msg.message_id, base_text)
         except Exception:
             logger.exception("Adminga (%s) xabar yuborib bo'lmadi", admin_id)
+    for wid in config.WORKER_IDS:        # ishchilar ham xabar oladi (tugmalarsiz — o'zgartira olmaydi), holat yangilanganda xabari ham yangilanadi
+        try:
+            msg = await bot.send_message(wid, text)
+            database.announce_msg_add(order_id, wid, msg.message_id, base_text)
+        except Exception:
+            logger.exception("Ishchiga (%s) xabar yuborib bo'lmadi", wid)
 
 
 POLL_INTERVAL = 20           # soniya: webhook kelmay qolsa ham yangi zakaz shu vaqt ichida topiladi

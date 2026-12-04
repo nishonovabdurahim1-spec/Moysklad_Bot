@@ -22,6 +22,8 @@ def _get_admin_ids(raw: str) -> set[int]:
 # --- Telegram ---
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 ADMIN_IDS = _get_admin_ids(os.getenv("ADMIN_IDS", ""))
+# Ishchilar: faqat «Viloyat» yozadi, otgruzka/abarotni ko'radi (o'zgartira olmaydi), Telegramdan xabar oladi (tugmalarsiz)
+WORKER_IDS = _get_admin_ids(os.getenv("WORKER_IDS", "")) - ADMIN_IDS
 
 # --- MoySklad ---
 MOYSKLAD_TOKEN = os.getenv("MOYSKLAD_TOKEN", "").strip()

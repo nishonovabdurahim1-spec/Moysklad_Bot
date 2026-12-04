@@ -6,7 +6,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message
 
 from database import log
-from .common import IsAdmin, main_menu_kb
+from .common import IsAdmin, IsWorker, main_menu_kb, worker_menu_kb
 
 router = Router()
 
@@ -45,6 +45,16 @@ HELP = (
 async def cmd_start(message: Message):
     log(message.from_user.id, "start")
     await message.answer(WELCOME, reply_markup=main_menu_kb())
+
+
+@router.message(CommandStart(), IsWorker())
+async def cmd_start_worker(message: Message):
+    log(message.from_user.id, "start_worker")
+    await message.answer(
+        "👋 Salom! Bu yerda Viloyat nakladnoylarini yozasiz.\n\n"
+        "📱 «Ilovani ochish» tugmasini bosing: filialni tanlab, yuk xatidagi tovarlarni yozing.\n"
+        "Zakaz va otgruzka haqidagi xabarlar shu yerga ham keladi (ularni faqat ko'rasiz).",
+        reply_markup=worker_menu_kb())
 
 
 @router.message(Command("help"), IsAdmin())

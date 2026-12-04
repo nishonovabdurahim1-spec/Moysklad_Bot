@@ -111,7 +111,7 @@ async def mark_shipped(bot, order_id: str, name, state: str | None = None, auto:
     for m in database.announce_msgs(order_id):
         try:
             await bot.edit_message_text(f"{m['text']}\n\n{extra}", chat_id=m["chat_id"], message_id=m["message_id"],
-                                        reply_markup=kb)
+                                        reply_markup=None if m["chat_id"] in config.WORKER_IDS else kb)      # ishchiga tugmalar ko'rsatilmaydi
             sent += 1
         except Exception as e:                      # "message is not modified" yoki xabar o'chirilgan — muhim emas
             logger.debug("Xabarni yangilab bo'lmadi: %s", e)

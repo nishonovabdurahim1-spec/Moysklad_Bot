@@ -80,7 +80,7 @@ async def main():
     runner = await start_web_server(bot)
     try:
         await setup_menu_button(bot)
-        logger.info("Bot ishga tushdi ✅  Adminlar: %s", config.ADMIN_IDS)
+        logger.info("Bot ishga tushdi ✅  Adminlar: %s, ishchilar: %s", config.ADMIN_IDS, config.WORKER_IDS)
         # 5) Polling (eski yangilanishlarni o'tkazib yuborib)
         await bot.delete_webhook(drop_pending_updates=True)
         await dp.start_polling(bot)

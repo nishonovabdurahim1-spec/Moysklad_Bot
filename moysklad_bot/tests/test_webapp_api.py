@@ -456,3 +456,65 @@ def test_viloyat_org_not_found_is_400(ms, monkeypatch):
     body["viloyat"] = True
     status, out = call("POST", "/api/documents", headers=auth(), json=body)
     assert status == 400 and "tashkilot" in out["error"].lower()
+
+
+# ---------- ishchi (WORKER_IDS): faqat Viloyat yozadi, qolganini ko'radi ----------
+def test_worker_allowlist_unit():
+    ok = wapi.worker_allowed
+    assert ok("GET", "/api/demands") and ok("GET", "/api/abarot") and ok("GET", "/api/docs/demand/abc") and ok("GET", "/api/orders/abc")
+    assert ok("GET", "/api/viloyat") and ok("POST", "/api/viloyat/parse") and ok("POST", "/api/documents")
+    for method, path in [("POST", "/api/orders/abc/ship"), ("POST", "/api/orders/abc/items"), ("POST", "/api/orders/abc/state"),
+                         ("POST", "/api/orders/abc/comment"), ("POST", "/api/docs/demand/abc/items"), ("POST", "/api/docs/demand/abc/moment"),
+                         ("POST", "/api/viloyat/items"), ("DELETE", "/api/viloyat/items"), ("POST", "/api/viloyat/branches"),
+                         ("GET", "/api/viloyat/check"), ("GET", "/api/standards"), ("POST", "/api/standards"), ("POST", "/api/settings"),
+                         ("GET", "/api/stock"), ("GET", "/api/customers"), ("GET", "/api/history/own"), ("POST", "/api/feedup/parse"),
+                         ("POST", "/api/counterparties"), ("POST", "/api/comment-check"), ("POST", "/api/orders/abc/invoice/send")]:
+        assert not ok(method, path), (method, path)
+
+
+def test_worker_http_roles(ms, monkeypatch):
+    monkeypatch.setattr(config, "WORKER_IDS", {2})
+    status, out = call("GET", "/api/bootstrap", headers=auth(2))
+    assert status == 200 and out["role"] == "worker"
+    assert call("GET", "/api/bootstrap", headers=auth(1))[1]["role"] == "admin"
+    assert call("GET", "/api/bootstrap", headers=auth(3))[0] == 403                   # ro'yxatda yo'q
+    assert call("POST", "/api/settings", headers=auth(2), json={"organization_id": "O1"})[0] == 403
+    assert call("POST", "/api/viloyat/items", headers=auth(2), json={"alias": "X", "product": "Y"})[0] == 403
+    assert call("DELETE", "/api/viloyat/items?alias=X", headers=auth(2))[0] == 403
+    assert call("GET", "/api/standards", headers=auth(2))[0] == 403
+    assert call("POST", "/api/orders/abc/ship", headers=auth(2), json={})[0] == 403
+    assert call("GET", "/api/viloyat", headers=auth(2))[0] == 200                     # filiallar ro'yxati kerak
+    # oddiy hujjat yaratish — taqiqlangan, Viloyat nakladnoyi — mumkin
+    assert call("POST", "/api/documents", headers=auth(2), json=doc_body())[0] == 403
+    assert call("POST", "/api/documents", headers=auth(2), json=doc_body(direction="supply", viloyat=True))[0] == 403
+    assert not ms["created"]
+
+
+def test_worker_can_create_viloyat_demand(ms, monkeypatch):
+    import autoship
+
+    async def gm(name=None):
+        return {"href": "st/x"}
+    monkeypatch.setattr(autoship, "get_demand_state_meta", gm)
+    monkeypatch.setattr(config, "WORKER_IDS", {2})
+    monkeypatch.setattr(config, "VILOYAT_ORG_KEYWORDS", ["org two"])
+    monkeypatch.setattr(config, "VILOYAT_STORE_KEYWORDS", ["second"])
+    body = doc_body(direction="demand", comment="", payment_id=None)
+    body["viloyat"] = True
+    status, out = call("POST", "/api/documents", headers=auth(2), json=body)
+    assert status == 200, out
+    assert ms["created"][0]["organization_id"] == "O2"          # ishchi tashkilot/omborni o'zgartira olmaydi — sozlamadan
+
+
+def test_worker_notified_without_buttons(monkeypatch):
+    sent = []
+
+    class Bot:
+        async def send_message(self, chat_id, text, reply_markup=None, **kw):
+            sent.append((chat_id, reply_markup))
+
+    monkeypatch.setattr(config, "ADMIN_IDS", {1})
+    monkeypatch.setattr(config, "WORKER_IDS", {2})
+    asyncio.run(ship_api._notify(Bot(), "Yangi zakaz", "ORD1"))
+    by = dict(sent)
+    assert by[1] is not None and by[2] is None                    # admin — tugmalar bor, ishchi — faqat xabar

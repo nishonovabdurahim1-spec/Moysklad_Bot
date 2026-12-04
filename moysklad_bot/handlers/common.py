@@ -11,7 +11,7 @@ from aiogram.filters import BaseFilter
 from aiogram.types import CallbackQuery, Message, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from config import ADMIN_IDS, WEBAPP_URL
+from config import ADMIN_IDS, WEBAPP_URL, WORKER_IDS
 
 
 class IsAdmin(BaseFilter):
@@ -19,6 +19,20 @@ class IsAdmin(BaseFilter):
     async def __call__(self, event: Message | CallbackQuery) -> bool:
         user = event.from_user
         return user is not None and user.id in ADMIN_IDS
+
+
+class IsWorker(BaseFilter):
+    """WORKER_IDS ro'yxatidagi ishchilar: faqat /start va Mini App (Viloyat) — boshqa buyruqlar yo'q."""
+    async def __call__(self, event: Message | CallbackQuery) -> bool:
+        user = event.from_user
+        return user is not None and user.id in WORKER_IDS
+
+
+def worker_menu_kb():
+    kb = InlineKeyboardBuilder()
+    if WEBAPP_URL:
+        kb.button(text="📱 Ilovani ochish", web_app=WebAppInfo(url=WEBAPP_URL))
+    return kb.as_markup() if WEBAPP_URL else None
 
 
 def esc(value) -> str:

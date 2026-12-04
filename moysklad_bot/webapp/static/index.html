@@ -527,7 +527,7 @@ const total = () => S.cart.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i
 
 /* ---------- ko'rinish ---------- */
 function goTab(key) {
-  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.vl.open = false;
+  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.vl.open = S.role === "worker" && key === "doc";
   if (key === "hist") resetHistory();
   if (key === "ord") { if (S.ship.rows) loadShip(true); else resetShip(); resetOrd(); }   // eski ro'yxat darrov ko'rinadi, yangisi fonda keladi
   if (key === "cust") resetCust();
@@ -538,7 +538,7 @@ function render() {
   const keep = document.activeElement;
   const focus = keep && keep.dataset && keep.dataset.k;
   const pos = focus ? keep.selectionStart : null;
-  const actions = S.tab === "ord" && S.od && S.od.det && !S.od.editing && !S.od.edit && S.od.det.actions.length ? S.od.det.actions : null;
+  const actions = S.role !== "worker" && S.tab === "ord" && S.od && S.od.det && !S.od.editing && !S.od.edit && S.od.det.actions.length ? S.od.det.actions : null;
   const showBar = (S.tab === "doc" && !S.done && !S.fu.open && !S.vl.open) || !!actions;
   const view = S.tab + (S.od ? "|od" : "") + (S.cd ? "|cd" : "");
   const entering = S.shown !== view; S.shown = view;     // animatsiya faqat bo'lim almashganda
@@ -556,7 +556,7 @@ function render() {
     el("header", {class: "hdr"},
       el("div", {class: "brand"}, el("div", {class: "logo"}, icon("logo")), el("span", {}, "MoySklad", el("i"))),
       el("div", {class: "hr"},
-        org && S.tab === "doc" && !S.od ? el("button", {class: "pill", "aria-label": "Tashkilotni o'zgartirish", onclick: () => {
+        org && S.role !== "worker" && S.tab === "doc" && !S.od ? el("button", {class: "pill", "aria-label": "Tashkilotni o'zgartirish", onclick: () => {
           S.tab = "doc"; S.od = null; S.cd = null; render();
           const t = document.getElementById("settings"); if (t) t.scrollIntoView({behavior: "smooth", block: "center"});
         }}, el("span", {}, "🏢"), el("span", {}, org.name)) : null,
@@ -564,8 +564,9 @@ function render() {
     el("main", {class: entering ? "enter" : ""}, main),
     showBar ? (actions ? actionBar(actions) : submitBar()) : null,
     el("nav", {class: "nav"},
-      tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
-      tab("stock", "stock", "Qoldiq"), tab("hist", "hist", "Tarix"))
+      ...(S.role === "worker" ? [tab("doc", "doc", "Viloyat"), tab("ord", "ord", "Otgruzka")] :
+        [tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
+         tab("stock", "stock", "Qoldiq"), tab("hist", "hist", "Tarix")]))
   ].filter(Boolean));
   if (!entering && sy > 0) window.scrollTo(0, sy);
   if (focus) {
@@ -1434,13 +1435,15 @@ function vlBranchChips() {      // yozilgan matnga mos filiallar; bo'sh bo'lsa �
 function vilView() {
   const V = S.vl;
   const tabs = [["new", "🧾 Nakladnoy"], ["items", "📦 Tovarlar"], ["br", "🏢 Filiallar"]];
+  const W = S.role === "worker";
   const head = [
     el("div", {style: "display:flex;align-items:center;gap:8px;margin:0 0 10px"},
-      el("button", {class: "ghost", style: "margin:0;width:auto;padding:8px 14px", onclick: () => { V.open = false; render(); }}, "‹"),
+      W ? null : el("button", {class: "ghost", style: "margin:0;width:auto;padding:8px 14px", onclick: () => { V.open = false; render(); }}, "‹"),
       el("div", {style: "font-weight:800;font-size:18px"}, "🚚 Viloyat"),
-      el("div", {class: "hint", style: "margin-left:auto"}, "narx: " + (V.ptype || "Вилоят"))),
-    el("div", {class: "seg", style: "margin-bottom:10px"}, tabs.map(([k, t]) => el("button", {class: V.tab === k ? "on" : "", onclick: () => { V.tab = k; V.sel = null; V.bsel = null; render(); }}, t)))];
+      W ? null : el("div", {class: "hint", style: "margin-left:auto"}, "narx: " + (V.ptype || "Вилоят"))),
+    W ? null : el("div", {class: "seg", style: "margin-bottom:10px"}, tabs.map(([k, t]) => el("button", {class: V.tab === k ? "on" : "", onclick: () => { V.tab = k; V.sel = null; V.bsel = null; render(); }}, t)))];
   if (V.list === null) return [...head, el("div", {class: "card"}, spinner())];
+  if (W) V.tab = "new";                                  // ishchi: lug'at va filiallarni o'zgartira olmaydi
   if (V.tab === "items") return [...head, ...vilItems()];
   if (V.tab === "br") return [...head, ...vilBranches()];
   const R = V.res, out = [...head];
@@ -1609,13 +1612,15 @@ function cmView() {
 }
 
 function ordView() {
+  const W = S.role === "worker";
+  if (W && !["dem", "ab"].includes(S.zv)) S.zv = "dem";      // ishchi: faqat Otgruzka va Abarot (ko'rish)
   const nNew = S.ship.sum ? (S.ship.sum.new || 0) : 0;
-  const newBtn = el("button", {class: "newbtn", onclick: () => newOrder()}, "＋ Yangi zakaz yozish");
+  const newBtn = W ? null : el("button", {class: "newbtn", onclick: () => newOrder()}, "＋ Yangi zakaz yozish");
   const top = el("div", {class: "card"}, el("div", {class: "seg two", style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow:visible"},
-    [["ship", "🆕 Zakaz" + (nNew ? " · " + nNew : "")], ["dem", "📦 Otgruzka"], ["all", "🧾 Hammasi"], ["ab", "🥬 Abarot"]].map(([k, label]) =>
+    (W ? [["dem", "📦 Otgruzka"], ["ab", "🥬 Abarot"]] : [["ship", "🆕 Zakaz" + (nNew ? " · " + nNew : "")], ["dem", "📦 Otgruzka"], ["all", "🧾 Hammasi"], ["ab", "🥬 Abarot"]]).map(([k, label]) =>
       el("button", {class: S.zv === k ? "on" : "", onclick: () => { S.zv = k; render(); }}, label))),
-    el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "std" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "std"; S.std.sel = null; render(); }}, "📏 Standartlar"),
-    el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "cm" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "cm"; render(); }}, "💬 Izoh tekshiruvi"));
+    W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "std" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "std"; S.std.sel = null; render(); }}, "📏 Standartlar"),
+    W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "cm" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "cm"; render(); }}, "💬 Izoh tekshiruvi"));
   if (S.zv === "std") return [top, ...[].concat(stdView())];
   if (S.zv === "cm") return [top, ...[].concat(cmView())];
   if (S.zv === "ship") {
@@ -1642,7 +1647,7 @@ function ordView() {
         stat(H.sum.pending, "kutilmoqda"), stat(H.sum.today_count, "bugun otgruzka")) : null,
       ...sections];
   }
-  if (S.zv === "ab") return [newBtn, top, ...abarotView()];
+  if (S.zv === "ab") return [newBtn, top, ...abarotView()].filter(Boolean);
   if (S.zv === "dem") {
     const D = S.dem;
     if (D.rows === null && !D.loading) { D.loading = true; setTimeout(loadDemands, 0); }
@@ -1693,7 +1698,7 @@ function closeOrder() {
 // Tarixdagi kirim/chiqim hujjatini ochish (o'zgartirish + nakladnoy). Zakazga bog'langan otgruzka — zakaz orqali ochiladi.
 async function openDoc(type, id) {
   S.tab = "ord"; S.cd = null;
-  S.od = {id, kind: type, back: "hist", det: null, err: null, loading: true, editing: false, cmt: "", busy: false};
+  S.od = {id, kind: type, back: S.role === "worker" ? "ord" : "hist", det: null, err: null, loading: true, editing: false, cmt: "", busy: false};
   render(); window.scrollTo(0, 0);
   try {
     const det = await api(`/api/docs/${type}/${encodeURIComponent(id)}`);
@@ -1735,6 +1740,15 @@ function odView() {
   if (D.loading) return [back, spinner()];
   if (D.err) return [back, el("div", {class: "err"}, "⚠️ " + D.err)];
   const o = D.det, kv = (k, v) => el("div", {class: "kv"}, el("span", {class: "hint"}, k), el("b", {}, v));
+  if (S.role === "worker") return [back,         // ishchi: faqat ko'radi — o'zgartirish, nakladnoy, otgruzka boshqaruvi yo'q
+    el("div", {class: "card"}, el("h3", {}, (D.kind ? (D.kind === "supply" ? "📥 Kirim № " : "📤 Chiqim № ") : "🧾 Buyurtma № ") + o.name),
+      kv("Holat", o.state), kv("Sana", fmtMoment(o.moment)), kv("Kontragent", o.agent), kv("Tashkilot", o.org), kv("Ombor", o.store),
+      o.comment ? el("div", {class: "note", style: "margin-top:8px"}, "💬 " + o.comment) : null),
+    el("div", {class: "card"}, el("h3", {}, "🛒 Mahsulotlar"),
+      o.items.map(it => el("div", {class: "item"},
+        el("div", {class: "top"}, el("div", {class: "nm nmw"}, pimg(it.name, it.product_id, it.has_image, true), el("span", {}, it.name)), el("div", {class: "sum"}, fmt(it.sum))),
+        el("div", {class: "hint"}, `${fmt(it.quantity)} × ${fmt(it.price)}`))),
+      el("div", {class: "total"}, el("span", {}, "Jami"), el("span", {}, fmt(o.total) + " so'm")))];
   return [
     back,
     el("div", {class: "card"}, el("h3", {}, (D.kind ? (D.kind === "supply" ? "📥 Kirim № " : "📤 Chiqim № ") : "🧾 Buyurtma № ") + o.name),
@@ -2154,6 +2168,8 @@ const Intro = (() => {
     return;
   }
   S.boot = boot;
+  S.role = boot.role || "admin";                 // «worker» — faqat Viloyat yozadi, qolganini ko'radi (o'zgartira olmaydi)
+  if (S.role === "worker") { S.vl.open = true; S.zv = "dem"; vlLoad(); document.body.classList.add("worker"); }
   const cs = Cache.get("ship"), co = Cache.get("ord");      // eski ro'yxatlar darrov; goTab/ordView ularni fonda yangilaydi
   if (cs) Object.assign(S.ship, cs);
   if (co) Object.assign(S.ord, co);
@@ -2161,7 +2177,7 @@ const Intro = (() => {
   applyPaymentDefault();
   render();
   Intro.finish();
-  api("/api/summary").then(sum => { S.ship.sum = sum; render(); }).catch(() => {});   // «Zakaz» tabidagi kutayotganlar soni
+  if (S.role !== "worker") api("/api/summary").then(sum => { S.ship.sum = sum; render(); }).catch(() => {});   // «Zakaz» tabidagi kutayotganlar soni
   const deep = new URLSearchParams(location.search).get("order");                    // Telegram xabaridagi «Ilovada ochish»
   if (deep) openOrder(deep);
 })();
