@@ -425,7 +425,6 @@ def test_viloyat_demand_uses_given_prices_and_settings(ms, monkeypatch):
     _stub_demand_state(monkeypatch)
     import autoship
     asked = []
-    orig = autoship.get_demand_state_meta
 
     async def gm(name=None):
         asked.append(name)

@@ -354,7 +354,7 @@ label.sw{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px
     <div class="in-bar"><i id="introbar"></i></div>
     <div class="in-msg" id="intromsg">Yuklanmoqda…</div>
   </div>
-  <div class="in-ver">v60</div>
+  <div class="in-ver">v63</div>
   <button class="in-skip" id="introskip" type="button">O'tkazib yuborish ›</button>
 </div>
 <div id="app"><div class="center"><div class="spin"></div>Yuklanmoqda...</div></div>
@@ -787,7 +787,7 @@ const fuSum = (l) => { const c = fuCand(l); return S.fu.res.products.reduce((a, 
 const fuReady = () => S.fu.res ? S.fu.res.lines.filter(l => !l.error && fuCand(l) && l.packs > 0) : [];
 async function fuCreate() {
   const F = S.fu, ready = fuReady(); if (!ready.length || F.busy) return;
-  if (!S.orgId || !S.storeId) return toast("Avval Ombor va Tashkilotni tanlang (Hujjat → Zakaz)");
+  if (!S.storeId) return toast("Avval Omborni tanlang (Hujjat bo'limida)");      // tashkilot (Vertuno) serverda o'zi qo'yiladi
   F.busy = true; F.tok++; render();
   let fail = 0; const done = new Set();
   for (const l of ready) {
@@ -795,7 +795,7 @@ async function fuCreate() {
     F.rids[key] = F.rids[key] || uuid();
     try {
       const d = await api("/api/documents", {method: "POST", body: {
-        request_id: F.rids[key], direction: "demand", organization_id: S.orgId, store_id: S.storeId,
+        request_id: F.rids[key], direction: "demand", organization_id: S.orgId || "", store_id: S.storeId,
         counterparty_id: c.id, counterparty_name: c.name, comment: "", state_name: "Договор",
         items: S.fu.res.products.map(p => ({product_id: p.id, quantity: l.packs * fuPer(), price: null}))}});
       F.log.unshift({id: d.id, name: d.name, agent: c.name, packs: l.packs});
@@ -851,12 +851,8 @@ function feedView() {
   if (F.log.length) out.push(el("div", {class: "card", style: "padding:12px"},
     el("div", {class: "hint", style: "margin-bottom:6px"}, "Yaratildi"),
     F.log.slice(0, 10).map(d => el("div", {class: "row", style: "cursor:pointer", onclick: () => openDoc("demand", d.id)},
-      el("div", {class: "grow"}, el("div", {class: "name"}, (d.grp === "kond" ? "🍰 " : "✅ ") + d.agent), el("div", {class: "sub"}, d.packs + " уп")),
+      el("div", {class: "grow"}, el("div", {class: "name"}, "✅ " + d.agent), el("div", {class: "sub"}, d.packs + " уп")),
       el("div", {class: "end"}, "№" + d.name)))));
-  if (R && R.totals.vil && R.totals.kond) out.push(el("div", {class: "card", style: "padding:12px"},
-    el("div", {class: "hint"}, "Ikkita alohida nakladnoy bo'ladi:"),
-    el("div", {class: "sub"}, "🚚 Viloyat — holat «Вилоят»: " + fmt(R.totals.vil) + " so'm"),
-    el("div", {class: "sub"}, "🍰 Konditor — holat «Не оплачено»: " + fmt(R.totals.kond) + " so'm")));
   out.push(el("div", {style: "height:96px"}));
   const ready = fuReady();
   if (ready.length || F.busy) out.push(el("div", {class: "bar"},
@@ -1486,8 +1482,12 @@ function vilView() {
   if (V.log.length) out.push(el("div", {class: "card", style: "padding:12px"},
     el("div", {class: "hint", style: "margin-bottom:6px"}, "Yaratildi"),
     V.log.slice(0, 10).map(d => el("div", {class: "row", style: "cursor:pointer", onclick: () => openDoc("demand", d.id)},
-      el("div", {class: "grow"}, el("div", {class: "name"}, "✅ " + d.agent), el("div", {class: "sub"}, d.n + " qator · " + fmt(d.sum) + " so'm")),
+      el("div", {class: "grow"}, el("div", {class: "name"}, (d.grp === "kond" ? "🍰 " : "✅ ") + d.agent), el("div", {class: "sub"}, d.n + " qator · " + fmt(d.sum) + " so'm")),
       el("div", {class: "end"}, "№" + d.name)))));
+  if (R && R.totals.vil && R.totals.kond) out.push(el("div", {class: "card", style: "padding:12px"},
+    el("div", {class: "hint"}, "Ikkita alohida nakladnoy bo'ladi:"),
+    el("div", {class: "sub"}, "🚚 Viloyat — holat «Вилоят»: " + fmt(R.totals.vil) + " so'm"),
+    el("div", {class: "sub"}, "🍰 Konditor — holat «Не оплачено»: " + fmt(R.totals.kond) + " so'm")));
   out.push(el("div", {style: "height:96px"}));
   if (R && R.lines.length) out.push(el("div", {class: "bar"}, el("div", {class: "dock"},
     el("div", {class: "sm"}, el("small", {}, R.lines.length + " qator" + (vlReady() ? "" : " · xato bor") + (R.totals.vil && R.totals.kond ? " · 2 nakladnoy" : "")),
