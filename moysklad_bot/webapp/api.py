@@ -26,7 +26,7 @@ from moysklad_api import (
     fetch_product_image,
 )
 from moysklad_api import list_documents as ms_list_documents
-from services import stock_report
+from services import stock_matrix, stock_report
 from .auth import AuthError, validate_init_data
 
 logger = logging.getLogger(__name__)
@@ -277,6 +277,15 @@ async def stock(request: web.Request) -> web.Response:
         return web.json_response([])
     store_id = request.query.get("store_id") or None
     return web.json_response(await stock_report(q, store_id, limit=10))
+
+
+async def stock_matrix_view(request: web.Request) -> web.Response:
+    """Barcha omborlar qoldig'i yonma-yon (har mahsulot uchun ombor ustunlari + jami + mavjud)."""
+    q = request.query.get("q", "").strip()
+    if len(q) < 2:
+        return web.json_response([])
+    stores = await get_catalog("store")
+    return web.json_response(await stock_matrix(q, stores, limit=8))
 
 
 def _parse_items(raw) -> list[dict]:
@@ -568,6 +577,7 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
         web.get("/api/counterparties", counterparties),
         web.post("/api/counterparties", new_counterparty),
         web.get("/api/stock", stock),
+        web.get("/api/stock-matrix", stock_matrix_view),
         web.post("/api/documents", create_doc),
         web.get("/api/history/own", history_own),
         web.get("/api/history/moysklad", history_moysklad),

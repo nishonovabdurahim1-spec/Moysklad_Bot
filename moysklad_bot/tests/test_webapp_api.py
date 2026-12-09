@@ -82,7 +82,7 @@ def test_index_and_health(ms):
     assert call("GET", "/health") == (200, "ok")
 
 
-@pytest.mark.parametrize("path", ["/api/bootstrap", "/api/products?q=ab", "/api/stock?q=ab"])
+@pytest.mark.parametrize("path", ["/api/bootstrap", "/api/products?q=ab", "/api/stock?q=ab", "/api/stock-matrix?q=ab"])
 def test_api_requires_auth(ms, path):
     assert call("GET", path)[0] == 401
     assert call("GET", path, headers={"Authorization": "tma garbage"})[0] == 401
@@ -145,6 +145,18 @@ def test_stock_by_store(ms):
     ms["products"]["fanta"] = [ms_row("product", "P1", "Fanta")]
     assert call("GET", "/api/stock?q=fanta&store_id=S1", headers=auth())[1][0]["stock"] == 5
     assert call("GET", "/api/stock?q=fanta", headers=auth())[1][0]["stock"] == 12
+
+
+def test_stock_matrix_all_stores_side_by_side(ms):
+    ms["products"]["fanta"] = [ms_row("product", "P1", "Fanta")]
+    status, rows = call("GET", "/api/stock-matrix?q=fanta", headers=auth())
+    assert status == 200 and rows
+    r = rows[0]
+    by_id = {st["id"]: st["stock"] for st in r["stores"]}
+    assert by_id["S1"] == 5 and len(r["stores"]) >= 2          # har ombor alohida ustun
+    assert r["stock_total"] == sum(by_id.values())
+    assert r["available"] == r["stock_total"] - r["reserve_total"]
+    assert call("GET", "/api/stock-matrix?q=f", headers=auth())[1] == []   # juda qisqa so'rov
 
 
 # ---------- hujjat yaratish ----------

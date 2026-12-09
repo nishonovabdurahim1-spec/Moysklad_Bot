@@ -911,7 +911,8 @@ const stockSearch = debounce(async () => {
   if (q.length < 2) { S.stockRes = null; return render(); }
   try {
     const qs = "q=" + encodeURIComponent(q) + (S.stockStore ? "&store_id=" + S.stockStore : "");
-    S.stockRes = {key: q + "|" + S.stockStore, rows: await api("/api/stock?" + qs)};
+    const url = S.stockStore ? "/api/stock?" + qs : "/api/stock-matrix?" + qs;   // «Barcha omborlar» — har ombor yonma-yon
+    S.stockRes = {key: q + "|" + S.stockStore, rows: await api(url)};
   } catch (e) { toast(e.message); S.stockRes = null; }
   render();
 });
@@ -926,7 +927,14 @@ function stockView() {
       el("input", {"data-k": "stock", type: "search", placeholder: "Nom yoki artikul...", value: S.stockQ,
         oninput: e => { S.stockQ = e.target.value; stockSearch(); }})),
     S.stockRes && S.stockRes.key === key ? el("div", {class: "card"},
-      S.stockRes.rows.length ? S.stockRes.rows.map(r => el("div", {class: "row", style: "cursor:default"},
+      S.stockRes.rows.length ? S.stockRes.rows.map(r => r.stores ? el("div", {class: "row", style: "cursor:default;flex-wrap:wrap"},
+        el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
+          el("div", {class: "sub"}, (r.article ? r.article + " · " : "") + "Jami: " + fmt(r.stock_total) + (r.reserve_total ? " · rezerv: " + fmt(r.reserve_total) : ""))),
+        el("div", {class: "end"}, el("span", {class: "qty" + (r.available <= 0 ? " low" : "")}, fmt(r.available))),
+        el("div", {style: "width:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"},
+          r.stores.map(st => el("span", {class: "qty" + (st.stock <= 0 ? " low" : ""), style: "font-size:12px;padding:3px 9px"},
+            st.name.replace(/\s*Склад$/i, "") + ": " + fmt(st.stock))))) :
+        el("div", {class: "row", style: "cursor:default"},
         el("div", {class: "grow"}, el("div", {class: "name"}, r.name), r.article ? el("div", {class: "sub"}, r.article) : null),
         el("div", {class: "end"}, el("span", {class: "qty" + (r.stock <= 0 ? " low" : "")}, fmt(r.stock))))) :
         el("div", {class: "empty"}, "Mahsulot topilmadi")) :
