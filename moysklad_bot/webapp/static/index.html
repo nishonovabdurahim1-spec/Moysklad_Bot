@@ -471,7 +471,7 @@ const Cache = {
 const S = {
   boot: null, tab: "doc", dir: "demand", orgId: null, storeId: null, payId: null,
   cp: null, cart: [], comment: "", when: "", rid: uuid(), sending: false, done: null,
-  stockStore: "", stockQ: "", stockRes: null,
+  stockStore: "", stockQ: "", stockRes: null, stockMode: "view", cnt: {vals: {}, names: {}, src: {}, mvTo: "", mprev: null, prev: null, done: null, busy: false, hist: null},
   ship: {rows: null, fresh: [], sum: null, loading: false, err: null, tok: 0},
   ord: {state: "all", q: "", rows: null, states: [], loading: false, err: null, tok: 0},
   dem: {q: "", from: "", to: "", rows: null, loading: false, err: null, tok: 0},
@@ -908,7 +908,7 @@ const saveDefaults = debounce(() => {
 /* --- qoldiq --- */
 const stockSearch = debounce(async () => {
   const q = S.stockQ.trim();
-  if (q.length < 2) { S.stockRes = null; return render(); }
+  if (q.length < 2 || (S.stockMode !== "view" && !S.stockStore)) { S.stockRes = null; return render(); }
   try {
     const qs = "q=" + encodeURIComponent(q) + (S.stockStore ? "&store_id=" + S.stockStore : "");
     const url = S.stockStore ? "/api/stock?" + qs : "/api/stock-matrix?" + qs;   // «Barcha omborlar» — har ombor yonma-yon
@@ -918,6 +918,160 @@ const stockSearch = debounce(async () => {
 }, 700);
 
 function stockView() {
+  const mode = el("div", {class: "seg"}, [["view", "🔎 Ko'rish"], ["count", "🧮 Sanash"], ["move", "🔄 Ko'chirish"]].map(([k, t]) =>
+    el("button", {class: S.stockMode === k ? "on" : "", onclick: () => { S.stockMode = k; S.stockRes = null; Object.assign(S.cnt, {prev: null, mprev: null, done: null, vals: {}, names: {}, src: {}}); stockSearch(); render(); }}, t)));
+  return [mode, ...(S.stockMode === "count" ? countView() : S.stockMode === "move" ? moveView() : stockViewBody())];
+}
+
+/* --- sanash: haqiqiy sonni yozib, qoldiqni to'g'rilash --- */
+const cntNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) && n >= 0 ? n : null; };
+
+function countRow(r) {
+  const C = S.cnt, v = C.vals[r.id], num = cntNum(v === undefined ? "" : v);
+  const diff = num === null ? null : num - r.stock;
+  return el("div", {class: "row", style: "cursor:default;flex-wrap:wrap"},
+    el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
+      el("div", {class: "sub"}, (r.article ? r.article + " · " : "") + "Tizimda: " + fmt(r.stock))),
+    el("div", {class: "end"}, el("input", {"data-k": "cnt-" + r.id, type: "text", inputmode: "decimal", placeholder: "Haqiqiy son",
+      value: v === undefined ? "" : v, style: "width:110px;text-align:right",
+      oninput: e => { const x = e.target.value; if (x.trim() === "") delete C.vals[r.id]; else { C.vals[r.id] = x; C.names[r.id] = r.name; } render(); }})),
+    diff ? el("div", {class: "sub", style: "width:100%;margin-top:4px"},
+      diff > 0 ? "Ortiqcha: +" + fmt(diff) + (C.src[r.id] ? " → Перемещение (" + storeName(C.src[r.id]) + " dan)" : " (Оприходование)") : "Kam: −" + fmt(-diff) + " (Списание)") : null,
+    diff > 0 ? el("div", {style: "width:100%;margin-top:4px"},
+      select(S.boot.stores.filter(x => x.id !== S.stockStore), C.src[r.id] || "", v => { if (v) C.src[r.id] = v; else delete C.src[r.id]; render(); }, "Yangi tovar (Оприходование)")) : null);
+}
+
+function cntItems(src) {
+  return src.map(x => ({product_id: x.id || x.product_id, name: x.name, counted: x.counted, from_store: x.from_store || null}));
+}
+
+async function cntPreview() {
+  const C = S.cnt; if (C.busy) return;
+  const items = Object.keys(C.vals).map(id => ({product_id: id, name: C.names[id], counted: cntNum(C.vals[id]), from_store: C.src[id] || ""}));
+  if (items.some(i => i.counted === null)) return toast("Son noto'g'ri yozilgan (faqat 0 yoki musbat son).");
+  C.busy = true; render();
+  try { C.prev = await api("/api/count/preview", {method: "POST", body: {store_id: S.stockStore, items}}); }
+  catch (e) { toast(e.message); }
+  C.busy = false; render();
+}
+
+async function cntApply() {
+  const C = S.cnt; if (C.busy || !C.prev) return;
+  const big = C.prev.filter(r => r.big && r.kind);
+  if (big.length && !(await confirmAsk("Katta farq: " + big.slice(0, 3).map(r => r.name).join(", ") + (big.length > 3 ? " ..." : "") + ". Ishonchingiz komilmi?"))) return;
+  const orgId = S.orgId || (S.boot.organizations[0] || {}).id;
+  C.busy = true; render();
+  try {
+    C.done = await api("/api/count/apply", {method: "POST", body: {store_id: S.stockStore, org_id: orgId, items: cntItems(C.prev)}});
+    C.vals = {}; C.names = {}; C.src = {}; C.prev = null; S.stockRes = null;
+  } catch (e) { toast(e.message); }
+  C.busy = false; render();
+}
+
+async function cntHistory() {
+  try { S.cnt.hist = await api("/api/count/history"); } catch (e) { toast(e.message); }
+  render();
+}
+
+const storeName = id => (S.boot.stores.find(x => x.id === id) || {}).name || "?";
+
+/* --- ko'chirish: tovar boshqa skladniki bo'lsa, Перемещение bilan joyini to'g'rilash --- */
+function mvRow(r) {
+  const C = S.cnt, v = C.vals[r.id];
+  return el("div", {class: "row", style: "cursor:default;flex-wrap:wrap"},
+    el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
+      el("div", {class: "sub"}, (r.article ? r.article + " · " : "") + "Manbada (tizim): " + fmt(r.stock))),
+    el("div", {class: "end"}, el("input", {"data-k": "mv-" + r.id, type: "text", inputmode: "decimal", placeholder: "Necha dona",
+      value: v === undefined ? "" : v, style: "width:110px;text-align:right",
+      oninput: e => { const x = e.target.value; if (x.trim() === "") delete C.vals[r.id]; else { C.vals[r.id] = x; C.names[r.id] = r.name; } render(); }})));
+}
+
+async function mvPreview() {
+  const C = S.cnt; if (C.busy) return;
+  const items = Object.keys(C.vals).map(id => ({product_id: id, name: C.names[id], qty: cntNum(C.vals[id])}));
+  if (items.some(i => !i.qty)) return toast("Son 0 dan katta bo'lishi kerak.");
+  C.busy = true; render();
+  try { C.mprev = await api("/api/move/preview", {method: "POST", body: {from_store: S.stockStore, to_store: C.mvTo, items}}); }
+  catch (e) { toast(e.message); }
+  C.busy = false; render();
+}
+
+async function mvApply() {
+  const C = S.cnt; if (C.busy || !C.mprev) return;
+  const orgId = S.orgId || (S.boot.organizations[0] || {}).id;
+  C.busy = true; render();
+  try {
+    C.done = await api("/api/move/apply", {method: "POST", body: {from_store: S.stockStore, to_store: C.mvTo, org_id: orgId,
+      items: C.mprev.map(r => ({product_id: r.product_id, name: r.name, qty: r.qty}))}});
+    C.vals = {}; C.names = {}; C.mprev = null; S.stockRes = null;
+  } catch (e) { toast(e.message); }
+  C.busy = false; render();
+}
+
+function moveView() {
+  const C = S.cnt, key = S.stockQ.trim() + "|" + S.stockStore, n = Object.keys(C.vals).length;
+  if (C.done) return countView();
+  if (C.mprev) return [el("div", {class: "card"},
+    el("label", {}, storeName(S.stockStore) + " → " + storeName(C.mvTo)),
+    C.mprev.map(r => el("div", {class: "row", style: "cursor:default"}, el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
+      el("div", {class: "sub"}, "Ko'chiriladi: " + fmt(r.qty) + " · manbada: " + fmt(r.from_stock) + (r.short ? "  ⚠️ yetmaydi, manba minusga tushadi" : ""))))),
+    el("button", {class: "more", disabled: C.busy, onclick: mvApply}, C.busy ? "Saqlanmoqda..." : "✅ Tasdiqlash"),
+    el("button", {class: "ghost", disabled: C.busy, onclick: () => { C.mprev = null; render(); }}, "Orqaga"))];
+  return [
+    el("div", {class: "card"},
+      el("label", {}, "📤 Qayerdan"),
+      select(S.boot.stores, S.stockStore, v => { S.stockStore = v; if (C.mvTo === v) C.mvTo = ""; C.vals = {}; C.names = {}; stockSearch(); render(); }, "Omborni tanlang..."),
+      el("label", {}, "📥 Qayerga"),
+      select(S.boot.stores.filter(x => x.id !== S.stockStore), C.mvTo, v => { C.mvTo = v; render(); }, "Omborni tanlang..."),
+      el("label", {}, "🔎 Mahsulot"),
+      el("input", {"data-k": "stock", type: "search", placeholder: "Nom yoki artikul...", value: S.stockQ,
+        oninput: e => { S.stockQ = e.target.value; stockSearch(); }})),
+    !S.stockStore || !C.mvTo ? el("div", {class: "empty"}, "Avval «Qayerdan» va «Qayerga» omborlarini tanlang")
+      : S.stockRes && S.stockRes.key === key ? el("div", {class: "card"},
+          S.stockRes.rows.length ? S.stockRes.rows.map(mvRow) : el("div", {class: "empty"}, "Mahsulot topilmadi"))
+      : el("div", {class: "empty"}, "Mahsulot nomini yozing, ko'chiriladigan sonni kiriting"),
+    n && C.mvTo ? el("div", {class: "card"},
+      el("button", {class: "more", disabled: C.busy, onclick: mvPreview}, C.busy ? "Hisoblanmoqda..." : "Ko'chirish (" + n + " ta) →"),
+      el("button", {class: "ghost", onclick: () => { C.vals = {}; C.names = {}; render(); }}, "Tozalash")) : null,
+  ];
+}
+
+function countView() {
+  const C = S.cnt, key = S.stockQ.trim() + "|" + S.stockStore, n = Object.keys(C.vals).length;
+  if (C.done) return [el("div", {class: "card"},
+    el("div", {class: "name"}, "✅ Saqlandi"),
+    C.done.docs.map(d => el("div", {class: "sub"}, d.label + " №" + d.name + (d.added ? " (bugungi hujjatga qo'shildi)" : " (yangi hujjat)") + " · " + d.positions + " ta pozitsiya")),
+    el("div", {class: "sub"}, "O'zgargan: " + C.done.changed + ", o'zgarmagan: " + C.done.unchanged),
+    el("button", {class: "more", onclick: () => { C.done = null; render(); }}, "Davom etish"))];
+  if (C.prev) return [el("div", {class: "card"},
+    el("label", {}, "Tekshiring: tizimdagi son → siz yozgan son"),
+    C.prev.map(r => el("div", {class: "row", style: "cursor:default;flex-wrap:wrap"},
+      el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
+        el("div", {class: "sub"}, fmt(r.system) + " → " + fmt(r.counted) + (r.kind ? "  (" + (r.diff > 0 ? "+" : "−") + fmt(Math.abs(r.diff)) + ")" : "  o'zgarish yo'q") + (r.big && r.kind ? "  ⚠️ katta farq" : "") + (r.kind === "move" ? "  🔄 " + storeName(r.from_store) + " dan Перемещение" + (r.short ? "  ⚠️ u skladda tizim bo'yicha faqat " + fmt(r.from_stock) : "") : ""))))),
+    el("button", {class: "more", disabled: C.busy, onclick: cntApply}, C.busy ? "Saqlanmoqda..." : "✅ Tasdiqlash"),
+    el("button", {class: "ghost", disabled: C.busy, onclick: () => { C.prev = null; render(); }}, "Orqaga"))];
+  return [
+    el("div", {class: "card"},
+      el("label", {}, "🏬 Ombor"),
+      select(S.boot.stores, S.stockStore, v => { S.stockStore = v; C.vals = {}; C.names = {}; stockSearch(); render(); }, "Omborni tanlang..."),
+      el("label", {}, "🔎 Mahsulot"),
+      el("input", {"data-k": "stock", type: "search", placeholder: "Nom yoki artikul...", value: S.stockQ,
+        oninput: e => { S.stockQ = e.target.value; stockSearch(); }})),
+    !S.stockStore ? el("div", {class: "empty"}, "Avval omborni tanlang")
+      : S.stockRes && S.stockRes.key === key ? el("div", {class: "card"},
+          S.stockRes.rows.length ? S.stockRes.rows.map(countRow) : el("div", {class: "empty"}, "Mahsulot topilmadi"))
+      : el("div", {class: "empty"}, "Mahsulot nomini yozing, haqiqiy sonni kiriting"),
+    n ? el("div", {class: "card"},
+      el("button", {class: "more", disabled: C.busy, onclick: cntPreview}, C.busy ? "Hisoblanmoqda..." : "Saqlash (" + n + " ta) →"),
+      el("button", {class: "ghost", onclick: () => { C.vals = {}; C.names = {}; render(); }}, "Tozalash")) : null,
+    el("button", {class: "ghost", onclick: cntHistory}, "📜 Sanash tarixi"),
+    C.hist ? el("div", {class: "card"}, C.hist.length ? C.hist.map(h => el("div", {class: "row", style: "cursor:default"},
+      el("div", {class: "grow"}, el("div", {class: "name"}, h.name),
+        el("div", {class: "sub"}, fmtTs(h.ts) + " · " + (h.store_name || "") + " · " + fmt(h.system) + " → " + fmt(h.counted) + " · №" + (h.doc_name || "?"))))) : el("div", {class: "empty"}, "Hali sanash yo'q")) : null,
+  ];
+}
+
+function stockViewBody() {
   const key = S.stockQ.trim() + "|" + S.stockStore;
   return [
     el("div", {class: "card"},

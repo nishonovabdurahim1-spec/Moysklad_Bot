@@ -14,9 +14,10 @@ from pathlib import Path
 from aiohttp import web
 
 import config
+import counting
 from appdata import set_order_state
 from autoship import ShippingError, ShippingSkip, org_rule
-from database import get_user_settings, list_documents, log, save_document
+from database import count_log_list, get_user_settings, list_documents, log, save_document
 from draft_store import (
     get_catalog, get_payment_options, initial_choice, select_option, to_quantity, warm_catalogs,
 )
@@ -277,6 +278,66 @@ async def stock(request: web.Request) -> web.Response:
         return web.json_response([])
     store_id = request.query.get("store_id") or None
     return web.json_response(await stock_report(q, store_id, limit=10))
+
+
+async def count_preview(request: web.Request) -> web.Response:
+    """Sanash: hech narsa yozmasdan farqni ko'rsatadi."""
+    body = await _json(request)
+    store_id = str(body.get("store_id") or "")
+    if not store_id:
+        return _err(400, "Ombor tanlanmagan.")
+    try:
+        return web.json_response(await counting.preview(store_id, body.get("items") or []))
+    except counting.CountError as e:
+        return _err(400, str(e))
+
+
+async def count_apply(request: web.Request) -> web.Response:
+    """Sanash: farqni yangidan hisoblab, kunlik Оприходование/Списание hujjatiga yozadi."""
+    body = await _json(request)
+    store_id, org_id = str(body.get("store_id") or ""), str(body.get("org_id") or "")
+    if not store_id or not org_id:
+        return _err(400, "Ombor va tashkilot tanlanishi shart.")
+    stores = await get_catalog("store")
+    store_name = next((x["name"] for x in stores if x["id"] == store_id), "?")
+    try:
+        res = await counting.apply(store_id, store_name, org_id, body.get("items") or [], request[USER_ID],
+                                   names={x["id"]: x["name"] for x in stores})
+    except counting.CountError as e:
+        return _err(400, str(e))
+    log(request[USER_ID], "count", {"store": store_name, "changed": res["changed"]})
+    return web.json_response(res)
+
+
+async def move_preview(request: web.Request) -> web.Response:
+    """Ko'chirish (Перемещение): hech narsa yozmasdan manba qoldig'ini ko'rsatadi."""
+    body = await _json(request)
+    try:
+        return web.json_response(await counting.preview_move(
+            str(body.get("from_store") or ""), str(body.get("to_store") or ""), body.get("items") or []))
+    except counting.CountError as e:
+        return _err(400, str(e))
+
+
+async def move_apply(request: web.Request) -> web.Response:
+    """Ko'chirish: kunlik Перемещение hujjatiga yozadi (har juft ombor uchun bitta hujjat)."""
+    body = await _json(request)
+    from_id, to_id, org_id = (str(body.get(k) or "") for k in ("from_store", "to_store", "org_id"))
+    if not org_id:
+        return _err(400, "Tashkilot tanlanishi shart.")
+    stores = {x["id"]: x["name"] for x in await get_catalog("store")}
+    try:
+        await counting.preview_move(from_id, to_id, body.get("items") or [])        # tekshiruv
+        res = await counting.apply_move(from_id, stores.get(from_id, "?"), to_id, stores.get(to_id, "?"),
+                                        org_id, body.get("items") or [], request[USER_ID])
+    except counting.CountError as e:
+        return _err(400, str(e))
+    log(request[USER_ID], "move", {"from": stores.get(from_id), "to": stores.get(to_id), "n": res["changed"]})
+    return web.json_response(res)
+
+
+async def count_history(request: web.Request) -> web.Response:
+    return web.json_response(count_log_list(30))
 
 
 async def stock_matrix_view(request: web.Request) -> web.Response:
@@ -578,6 +639,11 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
         web.post("/api/counterparties", new_counterparty),
         web.get("/api/stock", stock),
         web.get("/api/stock-matrix", stock_matrix_view),
+        web.post("/api/count/preview", count_preview),
+        web.post("/api/count/apply", count_apply),
+        web.get("/api/count/history", count_history),
+        web.post("/api/move/preview", move_preview),
+        web.post("/api/move/apply", move_apply),
         web.post("/api/documents", create_doc),
         web.get("/api/history/own", history_own),
         web.get("/api/history/moysklad", history_moysklad),

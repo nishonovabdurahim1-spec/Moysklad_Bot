@@ -130,6 +130,24 @@ def init_db() -> None:
         conn.execute("CREATE TABLE IF NOT EXISTS vil_meta (k TEXT PRIMARY KEY, v TEXT)")
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS count_docs (       -- sanash: kunlik hujjat (kun+ombor+tur -> hujjat)
+                day TEXT NOT NULL, store_id TEXT NOT NULL, kind TEXT NOT NULL,
+                doc_id TEXT NOT NULL, doc_name TEXT,
+                PRIMARY KEY (day, store_id, kind)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS count_log (        -- sanash tarixi
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, user_id INTEGER,
+                store_id TEXT, store_name TEXT, product_id TEXT, name TEXT,
+                system REAL, counted REAL, diff REAL, kind TEXT, doc_name TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS vil_branches (
                 alias TEXT PRIMARY KEY,          -- yuk xatidagi filial nomi
                 agent TEXT NOT NULL DEFAULT ''   -- MoySklad kontragent nomi (bo'sh = alias bo'yicha qidiriladi)
@@ -358,3 +376,34 @@ def vil_item_add_missing(alias: str, product: str, per: float, hint: str | None,
 def vil_branch_add_missing(alias: str) -> bool:
     with _conn() as conn:
         return conn.execute("INSERT OR IGNORE INTO vil_branches (alias, agent) VALUES (?, '')", (alias,)).rowcount > 0
+
+
+# ----------------------------------------------------------------------
+# Sanash (counting.py)
+# ----------------------------------------------------------------------
+def count_doc_get(day: str, store_id: str, kind: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT doc_id, doc_name FROM count_docs WHERE day=? AND store_id=? AND kind=?",
+                           (day, store_id, kind)).fetchone()
+    return dict(row) if row else None
+
+
+def count_doc_set(day: str, store_id: str, kind: str, doc_id: str, doc_name: str) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO count_docs (day, store_id, kind, doc_id, doc_name) VALUES (?,?,?,?,?)",
+                     (day, store_id, kind, doc_id, doc_name))
+
+
+def count_log_add(user_id: int, store_id: str, store_name: str, product_id: str, name: str,
+                  system: float, counted: float, diff: float, kind: str, doc_name: str) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO count_log (ts, user_id, store_id, store_name, product_id, name, system, counted, diff, kind, doc_name)"
+            " VALUES (strftime('%s','now'),?,?,?,?,?,?,?,?,?,?)",
+            (user_id, store_id, store_name, product_id, name, system, counted, diff, kind, doc_name))
+
+
+def count_log_list(limit: int = 50) -> list[dict]:
+    with _conn() as conn:
+        rows = conn.execute("SELECT * FROM count_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
