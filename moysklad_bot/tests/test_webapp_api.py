@@ -148,6 +148,10 @@ def test_stock_by_store(ms):
 
 
 def test_stock_matrix_all_stores_side_by_side(ms):
+    import services
+    services._STOCK_CACHE.clear()
+    import services
+    services._STOCK_CACHE.clear()
     ms["products"]["fanta"] = [ms_row("product", "P1", "Fanta")]
     status, rows = call("GET", "/api/stock-matrix?q=fanta", headers=auth())
     assert status == 200 and rows

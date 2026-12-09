@@ -285,7 +285,7 @@ async def stock_matrix_view(request: web.Request) -> web.Response:
     if len(q) < 2:
         return web.json_response([])
     stores = await get_catalog("store")
-    return web.json_response(await stock_matrix(q, stores, limit=8))
+    return web.json_response(await stock_matrix(q, stores, limit=5))
 
 
 def _parse_items(raw) -> list[dict]:

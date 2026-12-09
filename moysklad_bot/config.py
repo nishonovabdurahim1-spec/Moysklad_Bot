@@ -136,3 +136,10 @@ VILOYAT_STATE = os.getenv("VILOYAT_STATE", "Вилоят")                 # odd
 VILOYAT_STATE_KOND = os.getenv("VILOYAT_STATE_KOND", "Не оплачено")  # konditor tovarlari (jem, topping, chizkeyk...)
 VILOYAT_ORG_KEYWORDS = [k.strip().lower() for k in os.getenv("VILOYAT_ORG_KEYWORDS", "unigel").split(",") if k.strip()]
 VILOYAT_STORE_KEYWORDS = [k.strip().lower() for k in os.getenv("VILOYAT_STORE_KEYWORDS", "green life").split(",") if k.strip()]
+
+
+# Avto-balans (balance.py): Green life minus qoldig'ini boshqa skladlardan Перемещение bilan to'ldirish
+BALANCE_AT = os.getenv("BALANCE_AT", "08:30").strip()                 # Toshkent vaqti; bo'sh = o'chiq
+BALANCE_LIVE = os.getenv("BALANCE_LIVE", "0").strip().lower() in ("1", "true", "yes")   # 0 = faqat hisobot (sinov)
+BALANCE_SOURCE_KEYWORDS = [k.strip().lower() for k in
+                           os.getenv("BALANCE_SOURCE_KEYWORDS", "новый цех,сергили").split(",") if k.strip()]

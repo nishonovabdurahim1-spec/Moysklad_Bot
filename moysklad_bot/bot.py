@@ -19,6 +19,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import MenuButtonWebApp, WebAppInfo
 from aiohttp import web
 
+import balance
 import config
 from database import init_db
 from handlers import all_routers
@@ -78,13 +79,17 @@ async def main():
     if not config.WEBHOOK_SECRET:
         logger.warning("WEBHOOK_SECRET berilmagan — avto-otgruzka webhook'i ishlamaydi (Render Environment ga qo'shing).")
     runner = await start_web_server(bot)
+    balance_task = None
     try:
         await setup_menu_button(bot)
         logger.info("Bot ishga tushdi ✅  Adminlar: %s, ishchilar: %s", config.ADMIN_IDS, config.WORKER_IDS)
         # 5) Polling (eski yangilanishlarni o'tkazib yuborib)
         await bot.delete_webhook(drop_pending_updates=True)
+        balance_task = asyncio.create_task(balance.daily_loop(bot))    # har kuni BALANCE_AT da avto-balans
         await dp.start_polling(bot)
     finally:
+        if balance_task:
+            balance_task.cancel()
         await runner.cleanup()
         await close_session()
 

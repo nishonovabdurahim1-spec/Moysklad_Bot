@@ -915,7 +915,7 @@ const stockSearch = debounce(async () => {
     S.stockRes = {key: q + "|" + S.stockStore, rows: await api(url)};
   } catch (e) { toast(e.message); S.stockRes = null; }
   render();
-});
+}, 700);
 
 function stockView() {
   const key = S.stockQ.trim() + "|" + S.stockStore;
