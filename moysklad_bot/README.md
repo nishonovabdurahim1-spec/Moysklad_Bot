@@ -18,6 +18,7 @@ sizda — bot tasdiqsiz hech narsa yaratmaydi.
   Оплата наличными, Оплачено, Перечисление va boshqalar) avtomatik o'qiladi
 - ➕ Bazada yo'q kontragentni bir tugma bilan yaratish
 - 🔎 Mahsulot qidirish, 📦 qoldiqni ko'rish (chatda `/stock` qaysi ombordan qarashni so'raydi)
+- 📋 **Viloyat yuk xati rasmi** chatda: lug'at bo'yicha o'qiladi, faqat tushunilmagan tovarlar so'raladi va bir marta o'rgatilsa eslab qolinadi (`handlers/viloyat_chat.py`)
 - 🔐 Faqat adminlar uchun (xabar va tugmalar ham)
 - 🛡 Tasdiqlash tugmasini ikki marta bossangiz ham hujjat bitta yaratiladi
 

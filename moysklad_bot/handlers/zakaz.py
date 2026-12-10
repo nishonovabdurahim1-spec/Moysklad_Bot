@@ -28,6 +28,7 @@ from order_parser import parse_image_order, parse_text_order
 from .common import (
     IsAdmin, choice_kb, confirm_kb, draft_message, esc, safe_edit,
 )
+from . import viloyat_chat
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -49,6 +50,8 @@ async def _order_from_image(message: Message, bot: Bot, file_id: str, media_type
         file = await bot.get_file(file_id)
         buf = await bot.download_file(file.file_path)
         image_b64 = base64.b64encode(buf.read()).decode()
+        if await viloyat_chat.try_handle(message, image_b64, media_type):   # viloyat yuk xati — lug'at bo'yicha, alohida oqim
+            return
         parsed = await parse_image_order(image_b64, media_type=media_type, caption=message.caption or "")
     except AIError as e:  # kalit, limit, model — foydalanuvchiga tushunarli xabar
         logger.warning("Rasm tahlili: AI xatosi: %s", e)
