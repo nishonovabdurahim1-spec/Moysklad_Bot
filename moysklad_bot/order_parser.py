@@ -14,13 +14,13 @@ Natija — strukturalangan dict:
   "comment": "..."
 }
 """
-import asyncio
 import json
 import logging
 
-import aiohttp
+import aiohttp  # noqa: F401  (testlar op.aiohttp.ClientSession'ni almashtiradi)
 
-from config import ANTHROPIC_API_KEY, ANTHROPIC_MODEL, ANTHROPIC_API_URL
+import ai
+
 
 logger = logging.getLogger(__name__)
 
@@ -76,36 +76,12 @@ def _normalize(data: dict) -> dict:
 
 
 async def _call_claude(content: list) -> dict:
-    """Anthropic Messages API'ga so'rov yuboradi va tahlil natijasini qaytaradi."""
-    headers = {
-        "x-api-key": ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }
-    body = {
-        "model": ANTHROPIC_MODEL,
-        "max_tokens": 4096,
-        "system": SYSTEM_PROMPT,
-        "messages": [{"role": "user", "content": content}],
-    }
+    """AI provayderiga (Claude yoki Gemini, ai.py) so'rov yuboradi va tahlil natijasini qaytaradi."""
+    text = await ai.ask(SYSTEM_PROMPT, content)                       # AIError (RuntimeError) ko'tarishi mumkin
     try:
-        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-            async with session.post(ANTHROPIC_API_URL, headers=headers, json=body) as resp:
-                status = resp.status
-                raw = await resp.text()
-    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        logger.error("Claude API bilan aloqa xatosi: %s", e)
-        raise RuntimeError("Tahlil xizmati bilan aloqa o'rnatib bo'lmadi.") from e
-
-    if status >= 400:
-        logger.error("Claude API xato %s: %s", status, raw[:500])
-        raise RuntimeError("Buyurtmani tahlil qilishda xatolik yuz berdi.")
-    try:
-        data = json.loads(raw)
-        parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
-        return _normalize(_extract_json("".join(parts)))
+        return _normalize(_extract_json(text))
     except (ValueError, AttributeError) as e:
-        logger.error("Claude javobini o'qib bo'lmadi: %s | %s", e, raw[:500])
+        logger.error("AI javobini o'qib bo'lmadi: %s | %s", e, text[:500])
         raise RuntimeError("Tahlil javobini o'qib bo'lmadi, buyurtmani qayta yuboring.") from e
 
 

@@ -1537,7 +1537,7 @@ async function vlPhoto(file) {
     const r = await api("/api/viloyat/read", {method: "POST", body: {image: img.data, media_type: img.type}});
     if (r.branch) { V.branch = r.branch; V.agentId = ""; }
     V.text = r.text; if (r.date) V.date = r.date;
-    V.photoWarn = r.warnings || [];
+    V.photoWarn = r.warnings || []; V.photoUrl = "data:image/jpeg;base64," + img.data; V.photoBig = false;
     V.photoInfo = "📷 Rasmdan o'qildi: " + r.rows.length + " qator" + (r.grand_total ? " · yuk xatdagi jami: " + fmt(r.grand_total) : "") + ". Tekshirib chiqing.";
     vlRedo();
   } catch (e) { toast(e.message); }
@@ -1546,6 +1546,7 @@ async function vlPhoto(file) {
 const vlReady = () => S.vl.res && S.vl.res.agent && S.vl.res.lines.length && S.vl.res.lines.every(l => l.status === "ok");
 async function vlCreate() {
   const V = S.vl; if (!vlReady() || V.busy) return;
+  if ((V.photoWarn || []).length && !(await confirmAsk("Yuk xat rasmini o'qishda " + V.photoWarn.length + " ta nomuvofiqlik topilgan edi. Qatorlar va sonlarni rasm bilan solishtirdingizmi? Baribir yaratilsinmi?"))) return;
   V.busy = true; V.tok++; render();
   const hm = new Date(Date.now() + 5 * 3600e3).toISOString().slice(11, 16), done = [];
   try {
@@ -1651,9 +1652,12 @@ function vilView() {
     el("button", {class: "more", disabled: !!V.reading, style: "margin:8px 0 0;width:100%", onclick: () => vlFile.click()},
       V.reading ? "⏳ Rasm o'qilmoqda..." : "📷 Yuk xat rasmini yuklash"),
     V.photoInfo ? el("div", {class: "hint", style: "margin-top:6px"}, V.photoInfo) : null,
+    V.photoUrl ? el("img", {src: V.photoUrl, alt: "Yuk xat", title: "Kattalashtirish / kichraytirish",
+      style: V.photoBig ? "width:100%;margin-top:8px;border-radius:12px" : "max-height:150px;max-width:100%;margin-top:8px;border-radius:12px;cursor:zoom-in",
+      onclick: () => { V.photoBig = !V.photoBig; render(); }}) : null,
     (V.photoWarn || []).map(w => el("div", {class: "err", style: "margin-top:6px"}, "⚠️ " + w)),
     el("textarea", {rows: 6, "data-k": "vltext", placeholder: "СМЕС ВАН 20\nСМЕС ШОК 10\nШАРИК 6\nНОН СР 2", style: "width:100%;box-sizing:border-box",
-      oninput: e => { V.text = e.target.value; vlRedo(); }}, V.text),
+      oninput: e => { V.text = e.target.value; V.photoWarn = []; vlRedo(); }}, V.text),
     el("div", {style: "display:flex;align-items:center;gap:8px;margin-top:8px"},
       el("div", {class: "hint"}, "Sana"),
       el("input", {type: "date", value: V.date, style: "flex:1", onchange: e => { V.date = e.target.value; render(); }}),

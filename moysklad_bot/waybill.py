@@ -7,18 +7,13 @@ Natija Mini App'dagi Viloyat ekranini to'ldiradi; hech narsa MoySklad'ga o'zi yo
 Son qoidasi: «СОНИ» (quti) ustuni to'lgan va raqam bo'lsa — shuni olamiz (ШАРИК 33 → bot 3 ga ko'paytiradi),
 aks holda «КГ/ШТ» ustunidagi sonni.
 """
-import asyncio
-import json
 import logging
 import re
 
-import aiohttp
-
-import config
+import ai
 from order_parser import _extract_json
 
 logger = logging.getLogger(__name__)
-_TIMEOUT = aiohttp.ClientTimeout(total=90)
 
 SYSTEM_PROMPT = """Sen o'zbek tilidagi (kirill) «ЙУК ХАТИ» jadvalini rasmdan o'qiysan.
 Jadval ustunlari: №, МАХСУЛОТ НОМИ, СОНИ, КГ/ШТ, НАРХИ, УМУМИЙ НАРХИ. Tepada: САНА (sana), КИМДАН (kimdan), КИМГА (kimga = filial).
@@ -91,27 +86,16 @@ def build(parsed: dict) -> dict:
 
 
 async def _ask(image_b64: str, media_type: str) -> dict:
-    if not config.ANTHROPIC_API_KEY:
-        raise WaybillError("ANTHROPIC_API_KEY sozlanmagan, rasmni o'qib bo'lmaydi.")
-    body = {"model": config.ANTHROPIC_MODEL, "max_tokens": 3000, "system": SYSTEM_PROMPT,
-            "messages": [{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
-                {"type": "text", "text": "Ushbu yuk xatini o'qi va JSON qaytar."}]}]}
-    headers = {"x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    blocks = [{"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
+              {"type": "text", "text": "Ushbu yuk xatini o'qi va JSON qaytar."}]
     try:
-        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-            async with session.post(config.ANTHROPIC_API_URL, headers=headers, json=body) as resp:
-                status, raw = resp.status, await resp.text()
-    except (asyncio.TimeoutError, aiohttp.ClientError) as e:  # noqa: UP041 (Python < 3.11 uchun)
-        logger.error("Yuk xat: Claude API aloqa xatosi: %s", e)
-        raise WaybillError("Rasmni o'qish xizmati bilan aloqa o'rnatib bo'lmadi.") from e
-    if status >= 400:
-        logger.error("Yuk xat: Claude API xato %s: %s", status, raw[:300])
-        raise WaybillError("Rasmni o'qishda xatolik yuz berdi (API).")
+        text = await ai.ask(SYSTEM_PROMPT, blocks, max_tokens=3000)
+    except ai.AIError as e:
+        raise WaybillError(str(e)) from e
     try:
-        data = json.loads(raw)
-        return _extract_json("".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"))
-    except (ValueError, AttributeError) as e:
+        return _extract_json(text)
+    except ValueError as e:
+        logger.error("Yuk xat javobini o'qib bo'lmadi: %s | %s", e, text[:300])
         raise WaybillError("Rasmdagi jadvalni tushunib bo'lmadi. Aniqroq suratga olib qayta urinib ko'ring.") from e
 
 

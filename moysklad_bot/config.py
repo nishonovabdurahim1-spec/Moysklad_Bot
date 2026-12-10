@@ -43,6 +43,17 @@ ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6").strip()
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 
+# --- AI provayderi: "anthropic" yoki "gemini" (bo'sh = faqat GEMINI_API_KEY bo'lsa gemini, aks holda anthropic) ---
+AI_PROVIDER = os.getenv("AI_PROVIDER", "").strip().lower()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip()
+
+
+def ai_provider() -> str:
+    if AI_PROVIDER in ("anthropic", "gemini"):
+        return AI_PROVIDER
+    return "gemini" if (GEMINI_API_KEY and not ANTHROPIC_API_KEY) else "anthropic"
+
 # --- Avto-otgruzka (MoySklad webhook) ---
 # Webhook manzilini begonalardan himoyalovchi maxfiy so'z (harf va raqamlardan iborat)
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
@@ -91,7 +102,8 @@ def validate() -> list[str]:
     required = {
         "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
         "MOYSKLAD_TOKEN": MOYSKLAD_TOKEN,
-        "ANTHROPIC_API_KEY": ANTHROPIC_API_KEY,
+        ("GEMINI_API_KEY" if ai_provider() == "gemini" else "ANTHROPIC_API_KEY"):
+            (GEMINI_API_KEY if ai_provider() == "gemini" else ANTHROPIC_API_KEY),
         "ADMIN_IDS": ADMIN_IDS,
     }
     return [name for name, value in required.items() if not value]

@@ -35,6 +35,14 @@ def no_retry_sleep(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def ai_fast(monkeypatch):
+    """AI qayta urinishlari kutmasin, kesh testlar orasida tozalansin."""
+    import ai
+    monkeypatch.setattr(ai, "RETRY_DELAYS", (0, 0))
+    ai._CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
 def clean_state():
     database.init_db()
     draft_store._drafts.clear()
