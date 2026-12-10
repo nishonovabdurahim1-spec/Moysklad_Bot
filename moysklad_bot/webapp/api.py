@@ -15,6 +15,7 @@ from aiohttp import web
 
 import config
 import counting
+import waybill
 from appdata import set_order_state
 from autoship import ShippingError, ShippingSkip, org_rule
 from database import count_log_list, get_user_settings, list_documents, log, save_document
@@ -90,7 +91,7 @@ def _display_name(user: dict) -> str:
 
 # Ishchi (WORKER_IDS) uchun ruxsat etilgan yo'llar. Qolgani (zakazni o'zgartirish, otgruzka, standartlar, sozlamalar...) — 403.
 _WORKER_GET = re.compile(r"^/api/(bootstrap|products|counterparties|orders|ship-orders|demands|abarot|viloyat|product-image/[^/]+|orders/[^/]+|docs/[^/]+/[^/]+)$")
-_WORKER_POST = {"/api/viloyat/parse", "/api/documents"}
+_WORKER_POST = {"/api/viloyat/parse", "/api/viloyat/read", "/api/documents"}
 
 
 def worker_allowed(method: str, path: str) -> bool:
@@ -278,6 +279,18 @@ async def stock(request: web.Request) -> web.Response:
         return web.json_response([])
     store_id = request.query.get("store_id") or None
     return web.json_response(await stock_report(q, store_id, limit=10))
+
+
+async def viloyat_read(request: web.Request) -> web.Response:
+    """Yuk xat (ЙУК ХАТИ) rasmini o'qiydi: filial, sana, «nom + son» qatorlari. Hech narsa yaratmaydi."""
+    body = await _json(request)
+    img, mt = str(body.get("image") or ""), str(body.get("media_type") or "image/jpeg")
+    if not img or mt not in ("image/jpeg", "image/png", "image/webp"):
+        return _err(400, "Rasm yuborilmadi yoki format noto'g'ri.")
+    try:
+        return web.json_response(await waybill.read(img, mt))
+    except waybill.WaybillError as e:
+        return _err(422, str(e))
 
 
 async def count_preview(request: web.Request) -> web.Response:
@@ -617,7 +630,7 @@ async def _stop_warmer(app: web.Application) -> None:
 def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, worker_ids: set[int] | None = None,
                warm_cache: bool = False, bot=None) -> web.Application:
     """warm_cache=True bo'lsa, server yonganda va keyin har WARM_INTERVAL soniyada kesh isitiladi."""
-    app = web.Application(middlewares=[error_middleware, auth_middleware])
+    app = web.Application(client_max_size=8 * 1024 * 1024, middlewares=[error_middleware, auth_middleware])
     if bot is not None:
         app[BOT] = bot            # webhook xabarlarini adminlarga yuborish uchun
     if warm_cache:
@@ -639,6 +652,7 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
         web.post("/api/counterparties", new_counterparty),
         web.get("/api/stock", stock),
         web.get("/api/stock-matrix", stock_matrix_view),
+        web.post("/api/viloyat/read", viloyat_read),
         web.post("/api/count/preview", count_preview),
         web.post("/api/count/apply", count_apply),
         web.get("/api/count/history", count_history),

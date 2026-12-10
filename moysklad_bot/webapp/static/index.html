@@ -1512,6 +1512,37 @@ const vlCheck = debounce(async () => {
   if (my === V.tok) { V.busy = false; render(); }
 }, 400);
 const vlRedo = () => { S.vl.tok++; vlCheck(); };
+
+/* --- yuk xat RASMI: filial, sana va qatorlarni o'zi to'ldiradi (tekshirish sizda) --- */
+const vlFile = document.createElement("input");
+vlFile.type = "file"; vlFile.accept = "image/*";
+vlFile.onchange = () => { const f = vlFile.files[0]; vlFile.value = ""; if (f) vlPhoto(f); };
+const shrinkImage = (file, max) => new Promise((res, rej) => {
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    res({data: c.toDataURL("image/jpeg", 0.85).split(",")[1], type: "image/jpeg"});
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Rasmni o'qib bo'lmadi.")); };
+  img.src = url;
+});
+async function vlPhoto(file) {
+  const V = S.vl; if (V.reading) return;
+  V.reading = true; V.photoWarn = []; V.photoInfo = ""; render();
+  try {
+    const img = await shrinkImage(file, 1600);
+    const r = await api("/api/viloyat/read", {method: "POST", body: {image: img.data, media_type: img.type}});
+    if (r.branch) { V.branch = r.branch; V.agentId = ""; }
+    V.text = r.text; if (r.date) V.date = r.date;
+    V.photoWarn = r.warnings || [];
+    V.photoInfo = "📷 Rasmdan o'qildi: " + r.rows.length + " qator" + (r.grand_total ? " · yuk xatdagi jami: " + fmt(r.grand_total) : "") + ". Tekshirib chiqing.";
+    vlRedo();
+  } catch (e) { toast(e.message); }
+  V.reading = false; render();
+}
 const vlReady = () => S.vl.res && S.vl.res.agent && S.vl.res.lines.length && S.vl.res.lines.every(l => l.status === "ok");
 async function vlCreate() {
   const V = S.vl; if (!vlReady() || V.busy) return;
@@ -1617,6 +1648,10 @@ function vilView() {
       el("option", {value: ""}, "Kontragentni tanlang..."), R.agents.map(a => el("option", {value: a.id}, a.name)))
       : el("div", {class: "err", style: "margin-top:8px"}, "⚠️ MoySklad'da bu kontragent topilmadi — «Filiallar» bo'limida nomini yozing")) : null,
     el("div", {class: "hint", style: "margin-top:12px"}, "Yuk xati (har qatorga bittadan: nom + son)"),
+    el("button", {class: "more", disabled: !!V.reading, style: "margin:8px 0 0;width:100%", onclick: () => vlFile.click()},
+      V.reading ? "⏳ Rasm o'qilmoqda..." : "📷 Yuk xat rasmini yuklash"),
+    V.photoInfo ? el("div", {class: "hint", style: "margin-top:6px"}, V.photoInfo) : null,
+    (V.photoWarn || []).map(w => el("div", {class: "err", style: "margin-top:6px"}, "⚠️ " + w)),
     el("textarea", {rows: 6, "data-k": "vltext", placeholder: "СМЕС ВАН 20\nСМЕС ШОК 10\nШАРИК 6\nНОН СР 2", style: "width:100%;box-sizing:border-box",
       oninput: e => { V.text = e.target.value; vlRedo(); }}, V.text),
     el("div", {style: "display:flex;align-items:center;gap:8px;margin-top:8px"},
