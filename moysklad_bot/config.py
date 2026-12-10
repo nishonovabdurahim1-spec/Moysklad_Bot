@@ -43,16 +43,51 @@ ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6").strip()
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 
-# --- AI provayderi: "anthropic" yoki "gemini" (bo'sh = faqat GEMINI_API_KEY bo'lsa gemini, aks holda anthropic) ---
+# --- AI provayderlari ---
+# anthropic = Claude, gemini = Google AI Studio, openai = ISTALGAN OpenAI-mos xizmat (OpenAI, AnyModel, OpenRouter, Groq, ...).
+# AI_PROVIDER bo'sh bo'lsa: kaliti bor birinchisi olinadi (anthropic -> gemini -> openai).
+AI_PROVIDERS = ("anthropic", "gemini", "openai")
 AI_PROVIDER = os.getenv("AI_PROVIDER", "").strip().lower()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip()
+# OpenAI-mos: manzil /chat/completions dan OLDINGI qismigacha (masalan https://anymodel.org/v1), model nomi xizmat katalogidan
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+# Asosiy provayder ishlamasa (kalit noto'g'ri, limit tugagan, tarmoq) keyingisiga o'tish:
+#   "" yoki "off" = o'chiq, "auto" = kaliti bor boshqa barcha provayderlar, yoki "gemini,openai" kabi aniq ro'yxat
+AI_FALLBACK = os.getenv("AI_FALLBACK", "").strip().lower()
+
+AI_KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}
+
+
+def ai_key(provider: str) -> str:
+    return {"anthropic": ANTHROPIC_API_KEY, "gemini": GEMINI_API_KEY, "openai": OPENAI_API_KEY}.get(provider, "")
+
+
+def ai_configured() -> list[str]:
+    """Kaliti berilgan provayderlar (ustuvorlik tartibida)."""
+    return [p for p in AI_PROVIDERS if ai_key(p)]
 
 
 def ai_provider() -> str:
-    if AI_PROVIDER in ("anthropic", "gemini"):
+    """Asosiy provayder: AI_PROVIDER aniq berilgan bo'lsa shu, aks holda kaliti bor birinchisi."""
+    if AI_PROVIDER in AI_PROVIDERS:
         return AI_PROVIDER
-    return "gemini" if (GEMINI_API_KEY and not ANTHROPIC_API_KEY) else "anthropic"
+    return next(iter(ai_configured()), "anthropic")
+
+
+def ai_chain() -> list[str]:
+    """So'rov yuboriladigan provayderlar tartibi: asosiy + (AI_FALLBACK bo'yicha) zaxiralar."""
+    main = ai_provider()
+    if AI_FALLBACK in ("", "off", "0", "no", "none", "false"):
+        extra: list[str] = []
+    elif AI_FALLBACK == "auto":
+        extra = [p for p in ai_configured() if p != main]
+    else:
+        extra = [p.strip() for p in AI_FALLBACK.split(",") if p.strip() in AI_PROVIDERS and ai_key(p.strip())]
+    return [main] + [p for p in dict.fromkeys(extra) if p != main]
+
 
 # --- Avto-otgruzka (MoySklad webhook) ---
 # Webhook manzilini begonalardan himoyalovchi maxfiy so'z (harf va raqamlardan iborat)
@@ -102,8 +137,7 @@ def validate() -> list[str]:
     required = {
         "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
         "MOYSKLAD_TOKEN": MOYSKLAD_TOKEN,
-        ("GEMINI_API_KEY" if ai_provider() == "gemini" else "ANTHROPIC_API_KEY"):
-            (GEMINI_API_KEY if ai_provider() == "gemini" else ANTHROPIC_API_KEY),
+        AI_KEY_ENV[ai_provider()]: ai_key(ai_provider()),
         "ADMIN_IDS": ADMIN_IDS,
     }
     return [name for name, value in required.items() if not value]

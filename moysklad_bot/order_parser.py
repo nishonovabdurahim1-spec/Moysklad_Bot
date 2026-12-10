@@ -1,5 +1,5 @@
 """
-order_parser.py — Claude (Anthropic) API orqali buyurtmani tahlil qiladi.
+order_parser.py — AI (Claude / Gemini / OpenAI-mos, ai.py) orqali buyurtmani tahlil qiladi.
 
 Kiruvchi buyurtma 3 xil bo'lishi mumkin:
   - oddiy matn
@@ -91,8 +91,8 @@ async def parse_text_order(text: str) -> dict:
     return await _call_claude(content)
 
 
-async def parse_image_order(image_base64: str, media_type: str = "image/jpeg") -> dict:
-    """Rasm/skrinshot ko'rinishidagi buyurtmani tahlil qiladi (vision)."""
+async def parse_image_order(image_base64: str, media_type: str = "image/jpeg", caption: str = "") -> dict:
+    """Rasm/skrinshot ko'rinishidagi buyurtmani tahlil qiladi (vision). caption — rasm bilan yozilgan izoh (bo'lsa)."""
     content = [
         {
             "type": "image",
@@ -104,4 +104,6 @@ async def parse_image_order(image_base64: str, media_type: str = "image/jpeg") -
         },
         {"type": "text", "text": "Ushbu rasmdagi buyurtmani tahlil qil."},
     ]
+    if caption and caption.strip():
+        content[1]["text"] += f"\nRasm bilan birga yozilgan izoh (kontragent, miqdor yoki boshqa ma'lumot bo'lishi mumkin):\n{caption.strip()}"
     return await _call_claude(content)

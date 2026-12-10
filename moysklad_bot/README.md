@@ -11,7 +11,7 @@ sizda — bot tasdiqsiz hech narsa yaratmaydi.
 ## ✨ Imkoniyatlar
 
 - 📥 **Kirim / Приёмка**, 📤 **Chiqim / Накладная (Отгрузка)**, ➖ **Списание** yaratish
-- 🧠 **Avtomatik buyurtma tahlili** (Claude AI): matn, rasm/skrinshot, forward
+- 🧠 **Avtomatik buyurtma tahlili** (Claude, Gemini yoki istalgan OpenAI-mos AI): matn, rasm/skrinshot, forward
 - 📱 **Mini App** (Telegram ichidagi ilova): hujjat yaratish va qoldiqni ombor bo'yicha ko'rish
 - 🏢🏬 **Tashkilot va ombor tanlash** — har bir hujjatda tugma bilan; oxirgi tanlov eslab qolinadi
 - 💳 **«Тип оплаты»** tanlash — MoySklad'dagi barcha variantlar (Без оплаты, Оплата на карту,
@@ -32,7 +32,8 @@ moysklad_bot/
 ├── database.py         # SQLite (loglar, hujjatlar tarixi, foydalanuvchi tanlovi)
 ├── moysklad_api.py     # MoySklad JSON API 1.2
 ├── services.py         # chat va ilova uchun umumiy mantiq (qoldiq hisoboti)
-├── order_parser.py     # Claude AI orqali matn/rasm tahlili
+├── ai.py               # AI provayderlari (Claude / Gemini / OpenAI-mos) + zaxira zanjiri
+├── order_parser.py     # AI orqali matn/rasm tahlili
 ├── draft_store.py      # qoralama + moslashtirish mantig'i
 ├── autoship.py         # avto-otgruzka: «Собран» buyurtma -> otgruzka («Точка»)
 ├── appdata.py          # zakazlar: ro'yxat, tafsilot, holat, izoh, kunlik xulosa
@@ -74,7 +75,7 @@ moysklad_bot/
    |---|---|
    | `TELEGRAM_BOT_TOKEN` | Telegramdagi **@BotFather** dan |
    | `MOYSKLAD_TOKEN` | MoySklad → Profil → Sozlamalar → **API token** |
-   | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys |
+   | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys (yoki quyidagi **AI provayderlari** dan boshqasi) |
    | `ADMIN_IDS` | O'z Telegram ID ingiz (**@userinfobot** dan). Bir nechta bo'lsa vergul bilan |
    | `DEFAULT_ORGANIZATION_ID` | *Ixtiyoriy.* Odatda kerak emas — botda tugma bilan tanlanadi |
    | `DEFAULT_STORE_ID` | *Ixtiyoriy.* Xuddi shunday |
@@ -82,6 +83,21 @@ moysklad_bot/
    | `WEBAPP_URL` | Mini App uchun servisning **https** manzili, masalan `https://moysklad-bot.onrender.com` (oxirida `/` siz). Bo'sh bo'lsa ilova tugmalari chiqmaydi |
    | `PORT` | Render o'zi beradi. Lokal ishga tushirishda standart `8080` |
    | `ANTHROPIC_MODEL` | *Ixtiyoriy.* Tahlil modeli (standart: `claude-sonnet-4-6`) |
+
+### 🧠 AI provayderlari (rasm / matn buyurtmani o'qish)
+
+Kamida bittasining kaliti kerak. Hammasi rasm o'qiy oladi (vision).
+
+   | Provayder | O'zgaruvchilar |
+   |---|---|
+   | `anthropic` (Claude) | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
+   | `gemini` (Google AI Studio) | `GEMINI_API_KEY`, `GEMINI_MODEL` (standart `gemini-flash-latest`) |
+   | `openai` (**istalgan OpenAI-mos xizmat**: OpenAI, AnyModel, OpenRouter, Groq...) | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (masalan `https://anymodel.org/v1`), `OPENAI_MODEL` (xizmat katalogidagi **rasm qabul qiladigan** model nomi) |
+   | tanlash | `AI_PROVIDER=anthropic\|gemini\|openai` (bo'sh = kaliti bor birinchisi) |
+   | zaxira | `AI_FALLBACK=auto` — asosiy ishlamasa (kalit, limit, tarmoq) kaliti bor keyingisiga o'tadi; yoki `AI_FALLBACK=gemini,openai`. Bo'sh = o'chiq |
+
+Sinash: botga `/ai_test` yozing, har bir provayder alohida ✅/❌ bilan ko'rsatiladi.
+Rasm oddiy rasm yoki «Файл» sifatida (JPG/PNG/WEBP) yuborilishi mumkin; rasm tagiga yozilgan izoh ham AI'ga beriladi.
 
 4. Ishga tushirish: `python bot.py`
 

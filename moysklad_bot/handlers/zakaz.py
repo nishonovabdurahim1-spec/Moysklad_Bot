@@ -3,7 +3,7 @@ handlers/zakaz.py — AVTOMATIK BUYURTMA OQIMI (botning yuragi).
 
 Bu modul:
   1. Matn / rasm / forward ko'rinishidagi buyurtmani qabul qiladi
-  2. Claude API orqali tahlil qiladi
+  2. AI (Claude / Gemini / OpenAI-mos, ai.py) orqali tahlil qiladi
   3. Kontragent va mahsulotlarni MoySklad bilan moslashtiradi
   4. Aniqlanmaganlarini foydalanuvchidan tasdiqlatadi
   5. Qoralamani ko'rsatadi -> tasdiqlangach MoySklad'da hujjat yaratadi
@@ -15,6 +15,7 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, Message
 
+from ai import AIError
 from database import log, save_document
 from draft_store import (
     add_resolved_item, apply_defaults, create_draft, delete_draft, get_draft,
@@ -37,21 +38,46 @@ router.callback_query.filter(IsAdmin())
 # ----------------------------------------------------------------------
 # 1) BUYURTMANI QABUL QILISH (matn / rasm / forward)
 # ----------------------------------------------------------------------
-@router.message(F.photo)
-async def on_photo_order(message: Message, bot: Bot):
-    """Rasm yoki skrinshot ko'rinishidagi buyurtma (forward bo'lsa ham shu yerga tushadi)."""
+_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}   # barcha AI provayderlari qabul qiladi
+_MAX_DOC_BYTES = 4_500_000                                               # Claude: bitta rasm 5 MB gacha
+
+
+async def _order_from_image(message: Message, bot: Bot, file_id: str, media_type: str) -> None:
+    """Rasmni yuklab oladi, AI bilan o'qiydi (rasm izohi ham hisobga olinadi) va qoralama yasaydi."""
     await message.answer("🔎 Rasmdagi buyurtma o'qilmoqda...")
-    photo = message.photo[-1]  # eng katta o'lchamdagi rasm
     try:
-        file = await bot.get_file(photo.file_id)
+        file = await bot.get_file(file_id)
         buf = await bot.download_file(file.file_path)
         image_b64 = base64.b64encode(buf.read()).decode()
-        parsed = await parse_image_order(image_b64, media_type="image/jpeg")
+        parsed = await parse_image_order(image_b64, media_type=media_type, caption=message.caption or "")
+    except AIError as e:  # kalit, limit, model — foydalanuvchiga tushunarli xabar
+        logger.warning("Rasm tahlili: AI xatosi: %s", e)
+        await message.answer(f"⚠️ Rasmni tahlil qilib bo'lmadi: {esc(e)}")
+        return
     except Exception as e:  # tarmoq, Telegram yoki tahlil xatosi
         logger.exception("Rasm tahlilida xato")
         await message.answer(f"⚠️ Rasmni tahlil qilib bo'lmadi: {esc(e)}")
         return
     await _process_parsed(message, parsed)
+
+
+@router.message(F.photo)
+async def on_photo_order(message: Message, bot: Bot):
+    """Rasm yoki skrinshot ko'rinishidagi buyurtma (forward bo'lsa ham shu yerga tushadi)."""
+    await _order_from_image(message, bot, message.photo[-1].file_id, "image/jpeg")  # eng katta o'lchamdagi rasm
+
+
+@router.message(F.document.mime_type.startswith("image/"))
+async def on_image_document(message: Message, bot: Bot):
+    """Rasm «fayl» sifatida yuborilsa (siqilmagan, Telegram'da «Файл» tugmasi bilan) ham o'qiladi."""
+    doc = message.document
+    if doc.mime_type not in _IMAGE_TYPES:
+        await message.answer("⚠️ Bu rasm formati qo'llanmaydi. JPG yoki PNG yuboring.")
+        return
+    if (doc.file_size or 0) > _MAX_DOC_BYTES:
+        await message.answer("⚠️ Rasm juda katta. Uni oddiy rasm sifatida (siqilgan holda) yuboring.")
+        return
+    await _order_from_image(message, bot, doc.file_id, doc.mime_type)
 
 
 @router.message(F.text & ~F.text.startswith("/"))
