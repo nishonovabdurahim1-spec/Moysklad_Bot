@@ -19,6 +19,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import config
 import database
+import debt_report
 import debts
 import moysklad_api as api
 
@@ -130,6 +131,7 @@ def v_confirm(s: dict) -> tuple[str, InlineKeyboardMarkup]:
     return "\n".join(lines), _kb([
         [("💵 Naqd — приходный ордер", f"qp:{sid}:cashin")],
         [("🏦 Bank — входящий платёж", f"qp:{sid}:paymentin")],
+        [("🧪 Sinab ko'rish (hujjat yaratilmaydi)", f"qp:{sid}:dry")],
         [("↩️ Orqaga", f"qb:{sid}"), ("❌ Bekor", f"qx:{sid}")]])
 
 
@@ -307,7 +309,8 @@ async def cb_cancel(callback: CallbackQuery):
 async def cb_pay(callback: CallbackQuery):
     _, sid, doc = callback.data.split(":")
     s = _sess(callback, sid)
-    if not s or not s["alloc"] or doc not in debts.DOC_TYPES:
+    dry = doc == "dry"
+    if not s or not s["alloc"] or (doc not in debts.DOC_TYPES and not dry):
         return await _gone(callback)
     if s["busy"] or s["done"]:
         await callback.answer("⏳ Bajarilmoqda yoki bajarilgan.")
@@ -315,7 +318,7 @@ async def cb_pay(callback: CallbackQuery):
     s["busy"] = True                      # await dan OLDIN — ikkinchi bosish o'tib ketmasin
     await callback.answer("⏳ To'lov rasmiylashtirilmoqda...")
     try:
-        res = await debts.pay(s["agent"], s["alloc"], doc)
+        res = await debts.pay(s["agent"], s["alloc"], "cashin" if dry else doc, live=False if dry else None)
     except (debts.DebtError, api.MoySkladError) as e:
         s["busy"] = False
         await callback.message.answer(f"❌ To'lov yaratilmadi:\n{esc(str(e))}\n\nQayta urinib ko'rishingiz mumkin (yopilganlari takrorlanmaydi).")
@@ -328,8 +331,8 @@ async def cb_pay(callback: CallbackQuery):
     s["busy"] = False
     skipped = f"\nℹ️ Allaqachon to'langan, o'tkazib yuborildi: {esc(', '.join(res['skipped'][:10]))}" if res["skipped"] else ""
     if not res["live"]:
-        await callback.message.answer(f"🧪 <b>Sinov rejimi:</b> {res.get('planned', 0)} ta nakladnoy, {debts.money(res['paid'])} so'm yopilar edi.\n"
-                                      f"Haqiqatan yaratish uchun DEBT_LIVE=1 qiling.{skipped}")
+        await callback.message.answer(f"🧪 <b>Sinov:</b> {res.get('planned', 0)} ta nakladnoy, {debts.money(res['paid'])} so'm yopilar edi — hech narsa yaratilmadi."
+                                      + ("" if dry else "\nHaqiqatan yaratish uchun DEBT_LIVE=1 qiling.") + skipped)
         return
     if not res["docs"]:
         _Q.pop(sid, None)
@@ -344,6 +347,31 @@ async def cb_pay(callback: CallbackQuery):
                   + esc(", ".join(res["unverified"][:10]))]
     _Q.pop(sid, None)
     await safe_edit(callback.message, "\n".join(lines) + skipped)
+
+
+@router.message(Command("qarzlar"))
+async def cmd_overdue(message: Message):
+    """Muddati o'tgan qarzdorlar ro'yxati (haftalik eslatma bilan bir xil)."""
+    await message.answer("⏳ Qarzdorlar tekshirilmoqda...")
+    try:
+        rep = await debt_report.overdue()
+    except api.MoySkladError as e:
+        await message.answer(f"⚠️ MoySklad'dan o'qib bo'lmadi: {esc(str(e))}")
+        return
+    await message.answer(debt_report.format_report(rep), reply_markup=debt_report.kb(rep) if rep["agents"] else None)
+
+
+@router.callback_query(F.data.startswith("qd:"))
+async def cb_debtor(callback: CallbackQuery):
+    """Eslatma ro'yxatidagi «💳 yopish»: shu kontragent bo'yicha /qarz oqimini ochadi."""
+    agent_id = callback.data.split(":", 1)[1]
+    await callback.answer()
+    try:
+        agent = await api._request("GET", f"/entity/counterparty/{agent_id}")
+    except api.MoySkladError as e:
+        await callback.message.answer(f"⚠️ Kontragentni o'qib bo'lmadi: {esc(str(e))}")
+        return
+    await _open(callback.message, _new(callback.from_user.id), agent)
 
 
 # ----------------------------------------------------------------------

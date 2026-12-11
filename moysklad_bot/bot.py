@@ -20,6 +20,7 @@ from aiogram.types import MenuButtonWebApp, WebAppInfo
 from aiohttp import web
 
 import balance
+import debt_report
 import config
 from database import init_db
 from handlers import all_routers
@@ -80,16 +81,20 @@ async def main():
         logger.warning("WEBHOOK_SECRET berilmagan — avto-otgruzka webhook'i ishlamaydi (Render Environment ga qo'shing).")
     runner = await start_web_server(bot)
     balance_task = None
+    debt_task = None
     try:
         await setup_menu_button(bot)
         logger.info("Bot ishga tushdi ✅  Adminlar: %s, ishchilar: %s", config.ADMIN_IDS, config.WORKER_IDS)
         # 5) Polling (eski yangilanishlarni o'tkazib yuborib)
         await bot.delete_webhook(drop_pending_updates=True)
         balance_task = asyncio.create_task(balance.daily_loop(bot))    # har kuni BALANCE_AT da avto-balans
+        debt_task = asyncio.create_task(debt_report.weekly_loop(bot))  # haftada bir marta muddati o'tgan qarzdorlar (DEBT_REMIND)
         await dp.start_polling(bot)
     finally:
         if balance_task:
             balance_task.cancel()
+        if debt_task:
+            debt_task.cancel()
         await runner.cleanup()
         await close_session()
 

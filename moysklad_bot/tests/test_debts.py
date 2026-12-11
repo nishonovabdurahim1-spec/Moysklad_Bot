@@ -199,7 +199,7 @@ def test_sinov_mode_creates_nothing(chat, monkeypatch):
     asyncio.run(qarz.cb_mode(cb(f"qm:{sid}:all")))
     p = cb(f"qp:{sid}:cashin")
     asyncio.run(qarz.cb_pay(p))
-    assert chat.posts == [] and "Sinov rejimi" in p.message.answer.await_args.args[0]
+    assert chat.posts == [] and "Sinov" in p.message.answer.await_args.args[0] and "DEBT_LIVE=1" in p.message.answer.await_args.args[0]
 
 
 def test_other_user_and_stale_session_rejected(chat):

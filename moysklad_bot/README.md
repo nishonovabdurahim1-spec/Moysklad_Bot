@@ -20,6 +20,8 @@ sizda — bot tasdiqsiz hech narsa yaratmaydi.
 - 🔎 Mahsulot qidirish, 📦 qoldiqni ko'rish (chatda `/stock` qaysi ombordan qarashni so'raydi)
 - 📋 **Viloyat yuk xati rasmi** chatda: lug'at bo'yicha o'qiladi, faqat tushunilmagan tovarlar so'raladi va bir marta o'rgatilsa eslab qolinadi (`handlers/viloyat_chat.py`)
 - 💳 **/qarz** — kontragent qarzdorligini bot orqali yopish: so'nggi 1/3/6/12 oy, hammasi, tanlab yoki summa bo'yicha; bitta to'lov hujjati (naqd «приходный ордер» yoki bank «входящий платёж») bir nechta nakladnoyni yopadi (`debts.py`, `handlers/qarz.py`). `DEBT_LIVE=0` — sinov rejimi.
+- ⏰ **Muddati o'tgan qarzdorlar:** har hafta (`DEBT_REMIND`, standart «mon 09:00» Toshkent) adminlarga ro'yxat + «💳 yopish» tugmalari; istalgan payt `/qarzlar`. Muddat: `DEBT_OVERDUE_DAYS` (30 kun).
+- 📦 **`/quti Фанта 1.5 = 12`** — «1 quti = nechta dona» ni o'rgatish; izohdagi «3 quti fanta» shunda avtomatik qo'shiladi (tovar o'zi quti hisobida yoki MoySklad'da «упаковки» bor bo'lsa — o'rgatish shart emas).
 - 📝 **Zakaz izohi** otgruzkada AI bilan tahlil qilinadi: aniq topilgan mahsulotlar nakladnoyga avtomatik qo'shiladi, noaniqlari adminga «tekshiring» deb aytiladi (`comment_ai.py`). O'chirish: `COMMENT_ITEMS=0`.
 - 🔐 Faqat adminlar uchun (xabar va tugmalar ham)
 - 🛡 Tasdiqlash tugmasini ikki marta bossangiz ham hujjat bitta yaratiladi
@@ -195,32 +197,6 @@ bergani, summasi, oxirgi buyurtma sanasi va o'rtacha oralig'i («har 1,7 kunda»
 raqamlari, oxirgi 8 hafta va 12 oy grafigi, oxirgi buyurtmalar. «Отменен» holatidagi buyurtmalar hisobga olinmaydi.
 Hisob 5 daqiqa keshda turadi (↻ tugmasi yangilaydi). Vaqt MoySklad vaqti (Moskva, UTC+3) bo'yicha.
 Juda ko'p buyurtma bo'lsa (20 000 dan oshsa) oxirgisi bo'yicha hisoblanadi va ilova buni aytib turadi.
-
-### 🎓 Izoh lug'ati (tochka izohini botga o'rgatish)
-
-Tochkadagilar bir mahsulotni har xil yozadi («gorila», «горилла 1 блок»). Admin buni bir marta o'rgatadi:
-
-1. Mini App → **Zakaz** → **💬 Izoh tekshiruvi** → izohni yozing → **Tekshirish**.
-2. ❌/❓ chiqqan qatorda **🎓 O'rgatish** → MoySklad'dan mahsulotni qidirib tanlang (bir nechtasini ham mumkin) →
-   **«1 blok/quti = necha dona»** ni yozing (oddiy mahsulot uchun 1) → **Eslab qol**.
-3. Shu so'z keyingi zakazlarda avto-otgruzkaga **aynan shu mahsulot** sifatida qo'shiladi. Ro'yxat: **📚 Lug'at** (o'chirish ham shu yerda).
-
-Qoidalar: moslash faqat aniq (katta-kichik harf, kirill/lotin farqsiz; 1 harflik xatoga ruxsat); «nechta dona» faqat izohda
-blok/quti/коробка/пачка yozilganda ko'paytiriladi (`gorila 2 блок` → 24, `gorila 24 шт` → 24); AI ishlamasa ham lug'at ishlaydi;
-lug'atda yo'q va aniq topilmagan narsa taxmin qilinmaydi — otgruzka izohida «o'zingiz qo'shing» deb yoziladi.
-Admin izohga «=», «->», «aslida» bilan tuzatish yozsa (`gorila 1 блок = Горилла 12 шт`), AI faqat tuzatilgan variantni oladi.
-API (faqat admin): `GET/POST/DELETE /api/comment-aliases`.
-
-### 📦 Qoldiq jadvali va qorong'i mavzu
-
-**Qoldiq → Ko'rish**: qidiruvsiz ham barcha mahsulotlar jadvalda, har ombor alohida ustunda (`G.life | Цех | Serg. | Jami`).
-0 — qizil, kam — sariq. Qatorni bossangiz ochiladi: ombor bo'yicha chiziqlar, Rezerv/Mavjud, **Sanash** va **Ko'chirish** tugmalari
-(eng ko'p qoldiqli ombor va shu mahsulot bilan tayyor ochiladi). Filtrlar: **Hammasi / Tugagan** (jami ≤ 0) / **Kam qolgan** (jami ≤ `STOCK_LOW_TOTAL`).
-Ma'lumot MoySklad'dan olinib 60 soniya eslab qolinadi; hujjat, sanash, ko'chirish, otgruzkadan keyin darrov yangilanadi.
-Sozlamalar (Render → Environment, ixtiyoriy): `STORE_SHORT_NAMES` (`green life=G.life;новый цех=Цех;сергили=Serg.`),
-`STOCK_LOW_CELL` (10 — bitta omborda shundan kam bo'lsa sariq), `STOCK_LOW_TOTAL` (20). API: `GET /api/stock-table?q=&filter=all|out|low` (faqat admin).
-
-**☀/🌙 tugmasi** (tepada o'ngda) yorug' va qorong'i mavzuni almashtiradi; tanlov telefonda eslab qolinadi (birinchi marta — Telegram mavzusi bo'yicha).
 
 ### 🎨 Ranglar (Smart Diller binafsha + apelsin)
 Standart mavzu: chuqur indigo + och lavanda + apelsin tugmalar + binafsha statistika. Sarlavhadagi **🎨** tugmasi

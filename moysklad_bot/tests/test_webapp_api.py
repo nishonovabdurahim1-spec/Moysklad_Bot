@@ -483,7 +483,7 @@ def test_worker_allowlist_unit():
                          ("POST", "/api/viloyat/items"), ("DELETE", "/api/viloyat/items"), ("POST", "/api/viloyat/branches"),
                          ("GET", "/api/viloyat/check"), ("GET", "/api/standards"), ("POST", "/api/standards"), ("POST", "/api/settings"),
                          ("GET", "/api/stock"), ("GET", "/api/customers"), ("GET", "/api/history/own"), ("POST", "/api/feedup/parse"),
-                         ("POST", "/api/counterparties"), ("POST", "/api/comment-check"), ("GET", "/api/comment-aliases"), ("POST", "/api/comment-aliases"), ("DELETE", "/api/comment-aliases"), ("POST", "/api/orders/abc/invoice/send")]:
+                         ("POST", "/api/counterparties"), ("POST", "/api/comment-check"), ("POST", "/api/orders/abc/invoice/send")]:
         assert not ok(method, path), (method, path)
 
 

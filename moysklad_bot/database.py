@@ -128,6 +128,7 @@ def init_db() -> None:
             except sqlite3.OperationalError:
                 pass
         conn.execute("CREATE TABLE IF NOT EXISTS vil_meta (k TEXT PRIMARY KEY, v TEXT)")
+        conn.execute("CREATE TABLE IF NOT EXISTS box_sizes (product_id TEXT PRIMARY KEY, name TEXT, qty REAL NOT NULL)")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS count_docs (       -- sanash: kunlik hujjat (kun+ombor+tur -> hujjat)
@@ -151,17 +152,6 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS vil_branches (
                 alias TEXT PRIMARY KEY,          -- yuk xatidagi filial nomi
                 agent TEXT NOT NULL DEFAULT ''   -- MoySklad kontragent nomi (bo'sh = alias bo'yicha qidiriladi)
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS comment_aliases (    -- «Izoh lug'ati»: tochka yozuvi -> MoySklad mahsuloti (admin o'rgatadi)
-                alias   TEXT PRIMARY KEY,        -- solishtirish kaliti (kichik harf, lotin->kirill)
-                phrase  TEXT NOT NULL,           -- admin yozgandek ko'rinadigan nom
-                product TEXT NOT NULL,           -- MoySklad nomi (bir nechta bo'lsa «;» bilan)
-                per     REAL NOT NULL DEFAULT 1, -- 1 blok/quti = necha dona (faqat izohda blok/quti yozilganda)
-                created_at INTEGER NOT NULL DEFAULT 0
             )
             """
         )
@@ -366,21 +356,24 @@ def vil_branch_delete(alias: str) -> None:
         conn.execute("DELETE FROM vil_branches WHERE alias = ?", (alias,))
 
 
-def comment_aliases_all() -> list[dict]:
+def box_size_set(product_id: str, name: str, qty: float) -> None:
+    """1 quti = qty dona (asosiy birlik). Izohdagi «3 quti fanta» ni otgruzkaga qo'shish uchun."""
     with _conn() as conn:
-        return [dict(r) for r in conn.execute("SELECT alias, phrase, product, per FROM comment_aliases ORDER BY lower(phrase)")]
+        conn.execute("INSERT INTO box_sizes (product_id, name, qty) VALUES (?, ?, ?) "
+                     "ON CONFLICT(product_id) DO UPDATE SET name=excluded.name, qty=excluded.qty", (product_id, name, qty))
 
 
-def comment_alias_set(alias: str, phrase: str, product: str, per: float = 1) -> None:
+def box_size_get(product_id: str | None) -> float | None:
+    if not product_id:
+        return None
     with _conn() as conn:
-        conn.execute("INSERT INTO comment_aliases (alias, phrase, product, per, created_at) VALUES (?, ?, ?, ?, ?) "
-                     "ON CONFLICT(alias) DO UPDATE SET phrase=excluded.phrase, product=excluded.product, per=excluded.per",
-                     (alias, phrase, product, per, int(time.time())))
+        r = conn.execute("SELECT qty FROM box_sizes WHERE product_id = ?", (product_id,)).fetchone()
+        return float(r[0]) if r else None
 
 
-def comment_alias_delete(alias: str) -> bool:
+def box_sizes_all() -> list[dict]:
     with _conn() as conn:
-        return conn.execute("DELETE FROM comment_aliases WHERE alias = ?", (alias,)).rowcount > 0
+        return [{"product_id": r[0], "name": r[1], "qty": r[2]} for r in conn.execute("SELECT product_id, name, qty FROM box_sizes ORDER BY name")]
 
 
 def vil_meta_get(k: str) -> str | None:

@@ -60,7 +60,7 @@ def test_non_admin_cannot_reach_any_handler():
              "menu:stock", "menu:search", "menu:setup", "menu:main", "edit:abc",
              "ship_ok:abc", "ship_no:abc",
              "va:abc:0", "vp:abc:0:0", "vs:abc:0", "vt:abc:0", "vq:abc:0", "vn:abc:1", "vc:abc", "vx:abc",
-             "qa:abc:0", "qm:abc:1", "ql:abc:0", "qt:abc:0", "qk:abc", "qs:abc", "qb:abc", "qx:abc", "qp:abc:cashin", "menu:qarz"]
+             "qa:abc:0", "qm:abc:1", "ql:abc:0", "qt:abc:0", "qk:abc", "qs:abc", "qb:abc", "qx:abc", "qp:abc:cashin", "menu:qarz", "ve:abc", "qd:abc", "bq:0"]
     for i, data in enumerate(datas):
         upd = Update(update_id=i, callback_query=CallbackQuery(
             id=str(i), from_user=stranger, chat_instance="c", data=data))

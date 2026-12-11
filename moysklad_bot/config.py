@@ -196,8 +196,7 @@ COMMENT_ITEMS = os.getenv("COMMENT_ITEMS", "1").strip().lower() not in ("0", "fa
 # Qarzdorlikni yopish (/qarz): 1 = to'lov hujjatlari haqiqatan yaratiladi, 0 = faqat ko'rsatadi (sinov)
 DEBT_LIVE = os.getenv("DEBT_LIVE", "1").strip().lower() in ("1", "true", "yes")
 
-# --- Qoldiq jadvali (Mini App → Qoldiq → Ko'rish) ---
-# Ustun sarlavhalari: «ombor nomi=qisqa nom;...» (nomning bir qismi yetarli, katta-kichik harf farqsiz). Aks holda nom qisqartiriladi.
-STORE_SHORT_NAMES = os.getenv("STORE_SHORT_NAMES", "green life=G.life;новый цех=Цех;сергили=Serg.").strip()
-STOCK_LOW_CELL = float(os.getenv("STOCK_LOW_CELL", "10") or 10)      # bitta omborda shundan kam qolsa — sariq
-STOCK_LOW_TOTAL = float(os.getenv("STOCK_LOW_TOTAL", "20") or 20)    # jami shundan kam qolsa — «Kam qolgan» filtri
+# Muddati o'tgan qarzdorlar haqida eslatma: «mon 09:00» (hafta kuni va Toshkent vaqti), bo'sh = o'chiq. Muddat: nakladnoy necha kundan oshsa «o'tgan» hisoblanadi
+DEBT_REMIND = os.getenv("DEBT_REMIND", "mon 09:00").strip().lower()
+DEBT_OVERDUE_DAYS = int(os.getenv("DEBT_OVERDUE_DAYS", "30"))
+DEBT_LOOKBACK_DAYS = int(os.getenv("DEBT_LOOKBACK_DAYS", "730"))     # eslatma uchun nakladnoylar necha kun orqaga qarab tekshiriladi

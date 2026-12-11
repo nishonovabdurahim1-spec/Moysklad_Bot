@@ -11,7 +11,9 @@ import config
 import moysklad_api as api
 
 PROD = {"fanta": {"id": "pf", "name": "Фанта 1.5л", "meta": meta("product", "pf"), "uom": "шт",
-                  "salePrices": [{"value": 1200000, "priceType": {"name": "Розница"}}]}}
+                  "salePrices": [{"value": 1200000, "priceType": {"name": "Розница"}}]},
+        "pepsi": {"id": "pp", "name": "Пепси 1л", "meta": meta("product", "pp"), "uom": "шт",
+                  "salePrices": [{"value": 900000, "priceType": {"name": "Розница"}}]}}
 
 
 def match_factory(table):
@@ -64,7 +66,8 @@ class ShipmentTests(unittest.IsolatedAsyncioTestCase):
                         '{"name":"pepsi","quantity":3,"unit":"quti"},{"name":"kola","quantity":2,"unit":null}]}')
 
     def run_ship(self, table=None):
-        table = table or {"fanta": OK_FANTA, "sprite": ("maybe", [{"id": "a", "name": "Спрайт 1л", "uom": "шт", "score": .7}])}
+        table = table or {"fanta": OK_FANTA, "sprite": ("maybe", [{"id": "a", "name": "Спрайт 1л", "uom": "шт", "score": .7}]),
+                          "pepsi": ("ok", [{"id": "pp", "name": "Пепси 1л", "uom": "шт", "score": .95}])}
         return patch.multiple("comment_items", match_line=match_factory(table)), patch.object(ai, "ask", AsyncMock(return_value=self.ai_json))
 
     async def test_exact_items_added_unsure_ones_reported(self):
@@ -79,7 +82,7 @@ class ShipmentTests(unittest.IsolatedAsyncioTestCase):
         notes = demand["_notes"]
         self.assertIn("✅ Qo'shildi: Фанта 1.5л × 5", notes)
         self.assertTrue(any("sprite" in n and "aniq emas" in n and "Спрайт 1л" in n for n in notes))   # taxmin qilinmaydi
-        self.assertTrue(any("pepsi" in n and "quti" in n for n in notes))
+        self.assertTrue(any("Пепси 1л" in n and "quti" in n and "/quti" in n for n in notes))    # nisbat noma'lum — taxmin qilinmaydi
         self.assertTrue(any("kola" in n and "topilmadi" in n for n in notes))
 
     async def test_product_already_in_order_is_not_duplicated(self):

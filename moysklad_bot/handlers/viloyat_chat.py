@@ -178,6 +178,7 @@ async def _view(sid: str, user_id: int) -> tuple[str, object]:
     else:
         parts.append("Yaratiladigan qator qolmadi.")
         _AWAIT.pop(user_id, None)
+    opts.append(("✏️ O'qilgan matnni tahrirlash", f"ve:{sid}"))
     opts.append(("❌ Bekor qilish", f"vx:{sid}"))
     return "\n\n".join(parts), choice_kb(opts)
 
@@ -305,6 +306,20 @@ async def cb_per(callback: CallbackQuery):
     await _send(callback.message, sid)
 
 
+@router.callback_query(F.data.startswith("ve:"))
+async def cb_edit(callback: CallbackQuery):
+    """Rasmdan noto'g'ri o'qilgan nom/sonni foydalanuvchi o'zi to'g'rilaydi: matnni tahrirlab qaytaradi."""
+    sid = callback.data.split(":", 1)[1]
+    s = _sess(callback, sid)
+    if not s:
+        await callback.answer("Muddati o'tdi, rasmni qayta yuboring.", show_alert=True)
+        return
+    _set_await(callback.from_user.id, sid, "edit")
+    await callback.answer()
+    await callback.message.answer("✏️ Rasmdan o'qilgan matn (har qatorda «nom son»). Xatosini to'g'rilab, <b>to'liq matnni</b> qaytarib yuboring:\n\n"
+                                  f"<code>{esc(s['text'])}</code>")
+
+
 @router.callback_query(F.data.startswith("vx:"))
 async def cb_cancel(callback: CallbackQuery):
     sid = callback.data.split(":", 1)[1]
@@ -376,12 +391,18 @@ class _Awaiting:
 async def on_answer(message: Message):
     user_id = message.from_user.id
     aw = _AWAIT[user_id]
-    sid, stage, text = aw["sid"], aw["stage"], (message.text or "").strip()[:120]
+    full = (message.text or "").strip()
+    sid, stage, text = aw["sid"], aw["stage"], full[:120]
     if sid not in _SESS:
         _AWAIT.pop(user_id, None)
         await message.answer("Muddati o'tdi, yuk xati rasmini qayta yuboring.")
         return
-    if stage == "agent":
+    if stage == "edit":
+        s = _SESS[sid]
+        s["text"], s["picks"], s["skipped"] = full[:4000], {}, set()
+        _AWAIT.pop(user_id, None)
+        await _send(message, sid)
+    elif stage == "agent":
         _SESS[sid]["branch"], _SESS[sid]["agent_id"], _SESS[sid]["learn"] = text, None, True
         await _send(message, sid)
     elif stage in ("product", "choose"):
