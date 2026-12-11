@@ -88,7 +88,7 @@ async def cb_ship_hold(callback: CallbackQuery):
 
 
 async def mark_shipped(bot, order_id: str, name, state: str | None = None, auto: bool = False,
-                       adjust: list[str] | None = None, edited: bool = False) -> None:
+                       adjust: list[str] | None = None, edited: bool = False, notes: list[str] | None = None) -> None:
     """Zakaz otgruzka qilingach (yoki otgruzka ilovada o'zgartirilgach) adminlardagi «Yangi zakaz» xabarlarini yangilaydi:
     otgruzka mazmuni (mahsulot × miqdor × narx, jami) + «✏️ O'zgartirish» va 🧾 Nakladnoy tugmalari."""
     if bot is None:
@@ -106,6 +106,8 @@ async def mark_shipped(bot, order_id: str, name, state: str | None = None, auto:
         extra += "\n" + summary[1]
     if adjust and not edited:
         extra += "\n📏 Standartga to'g'rilandi:\n" + "\n".join(f"  • {html.escape(x)}" for x in adjust[:20])
+    if notes and not edited:
+        extra += "\n📝 Izoh bo'yicha:\n" + "\n".join(f"  • {html.escape(x)}" for x in notes[:20])
     kb = shipped_kb(order_id)
     sent = 0
     for m in database.announce_msgs(order_id):
@@ -190,13 +192,15 @@ async def cb_ship_ok(callback: CallbackQuery):
         database.ship_set_status(order_id, "done", name)
         database.log(callback.from_user.id, "shipment_created", {"order": order_id, "demand": name})
         adj = demand.get("_adjustments") or []
+        notes = demand.get("_notes") or []
         await _finish(
             callback,
             f"✅ <b>Otgruzka №{html.escape(str(name))} yaratildi</b> — holati «{html.escape(config.SHIP_DEMAND_STATE)}»."
-            + ("\n📏 Standartga to'g'rilandi:\n" + "\n".join(f"  • {html.escape(x)}" for x in adj[:20]) if adj else ""),
+            + ("\n📏 Standartga to'g'rilandi:\n" + "\n".join(f"  • {html.escape(x)}" for x in adj[:20]) if adj else "")
+            + ("\n📝 Izoh bo'yicha:\n" + "\n".join(f"  • {html.escape(x)}" for x in notes[:20]) if notes else ""),
             markup=invoice_kb(order_id),
         )
-        await mark_shipped(getattr(callback, "bot", None), order_id, name, adjust=adj)          # boshqa adminlardagi nusxalar ham yangilanadi
+        await mark_shipped(getattr(callback, "bot", None), order_id, name, adjust=adj, notes=notes)          # boshqa adminlardagi nusxalar ham yangilanadi
 
 
 @router.callback_query(F.data.startswith("ship_no:"), IsAdmin())

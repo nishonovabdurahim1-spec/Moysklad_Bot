@@ -54,6 +54,16 @@ def _purge() -> None:
         del _AWAIT[u]
 
 
+def _remember_branch(s: dict, agent_name: str) -> None:
+    """Filial -> kontragent moslikni lug'atga yozadi: keyingi safar (masalan «НАВОИЙ» -> «Кокон Навои») so'ralmaydi."""
+    alias = (s.get("branch0") or "").strip()
+    if not alias or not agent_name:
+        return
+    database.vil_branch_set(alias, agent_name)
+    viloyat.clear_cache()
+    s["note"] = f"🧠 Eslab qoldim: {alias} → {agent_name}"
+
+
 def _set_await(user_id: int, sid: str, stage: str, **extra) -> None:
     _AWAIT[user_id] = {"sid": sid, "stage": stage, "t": time.time(), **extra}
 
@@ -80,7 +90,8 @@ async def try_handle(message: Message, image_b64: str, media_type: str) -> bool:
     _purge()
     sid = uuid.uuid4().hex[:8]
     _SESS[sid] = {"user": message.from_user.id, "created": time.time(), "branch": wb["branch"], "date": wb["date"],
-                  "text": wb["text"], "picks": {}, "skipped": set(), "agent_id": None, "done": {}, "busy": False,
+                  "text": wb["text"], "branch0": wb["branch"], "learn": False, "note": "", "picks": {}, "skipped": set(),
+                  "agent_id": None, "done": {}, "busy": False,
                   "warnings": wb.get("warnings") or []}
     _AWAIT.pop(message.from_user.id, None)
     await message.answer(f"📋 Yuk xati o'qildi: {len(lines)} qator. Tekshirayapman…")
@@ -95,6 +106,9 @@ async def _view(sid: str, user_id: int) -> tuple[str, object]:
     s = _SESS[sid]
     res = await viloyat.preview(s["branch"], s["text"], s["picks"], s["agent_id"])
     s["res"] = res
+    if s["learn"] and res["agent"]:      # kontragentni foydalanuvchi o'zi yozgan va endi topildi — eslab qolamiz
+        s["learn"] = False
+        _remember_branch(s, res["agent"]["name"])
     lines = res["lines"]
     live = [(i, ln) for i, ln in enumerate(lines) if ln["raw"] not in s["skipped"]]
     ok = [ln for _, ln in live if ln["status"] == "ok"]
@@ -105,6 +119,9 @@ async def _view(sid: str, user_id: int) -> tuple[str, object]:
         head.append(f"📅 Sana: {esc(s['date'])}")
     agent = res["agent"]
     head.append(f"🏪 Kontragent: <b>{esc(agent['name'])}</b>" if agent else "🏪 Kontragent: ⚠️ aniqlanmadi")
+    if s["note"]:
+        head.append(esc(s["note"]))
+        s["note"] = ""
     if s["warnings"]:
         head += ["", "⚠️ <b>Rasmni o'qishda e'tibor bering:</b>"] + [f"• {esc(w)}" for w in s["warnings"][:3]]
 
@@ -194,6 +211,7 @@ async def cb_agent(callback: CallbackQuery):
         await callback.answer("Muddati o'tdi, rasmni qayta yuboring.", show_alert=True)
         return
     s["agent_id"] = cands[int(k)]["id"]
+    _remember_branch(s, cands[int(k)]["name"])
     await callback.answer("Tanlandi ✅")
     await _edit(callback, sid)
 
@@ -364,7 +382,7 @@ async def on_answer(message: Message):
         await message.answer("Muddati o'tdi, yuk xati rasmini qayta yuboring.")
         return
     if stage == "agent":
-        _SESS[sid]["branch"], _SESS[sid]["agent_id"] = text, None
+        _SESS[sid]["branch"], _SESS[sid]["agent_id"], _SESS[sid]["learn"] = text, None, True
         await _send(message, sid)
     elif stage in ("product", "choose"):
         try:

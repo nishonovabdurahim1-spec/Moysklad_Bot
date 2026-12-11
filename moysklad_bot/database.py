@@ -154,6 +154,17 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS comment_aliases (    -- «Izoh lug'ati»: tochka yozuvi -> MoySklad mahsuloti (admin o'rgatadi)
+                alias   TEXT PRIMARY KEY,        -- solishtirish kaliti (kichik harf, lotin->kirill)
+                phrase  TEXT NOT NULL,           -- admin yozgandek ko'rinadigan nom
+                product TEXT NOT NULL,           -- MoySklad nomi (bir nechta bo'lsa «;» bilan)
+                per     REAL NOT NULL DEFAULT 1, -- 1 blok/quti = necha dona (faqat izohda blok/quti yozilganda)
+                created_at INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():
@@ -353,6 +364,23 @@ def vil_branch_set(alias: str, agent: str) -> None:
 def vil_branch_delete(alias: str) -> None:
     with _conn() as conn:
         conn.execute("DELETE FROM vil_branches WHERE alias = ?", (alias,))
+
+
+def comment_aliases_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT alias, phrase, product, per FROM comment_aliases ORDER BY lower(phrase)")]
+
+
+def comment_alias_set(alias: str, phrase: str, product: str, per: float = 1) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT INTO comment_aliases (alias, phrase, product, per, created_at) VALUES (?, ?, ?, ?, ?) "
+                     "ON CONFLICT(alias) DO UPDATE SET phrase=excluded.phrase, product=excluded.product, per=excluded.per",
+                     (alias, phrase, product, per, int(time.time())))
+
+
+def comment_alias_delete(alias: str) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM comment_aliases WHERE alias = ?", (alias,)).rowcount > 0
 
 
 def vil_meta_get(k: str) -> str | None:

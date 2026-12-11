@@ -16,7 +16,7 @@ def flat(kb):
 def test_menu_without_webapp_url(monkeypatch):
     monkeypatch.setattr(common, "WEBAPP_URL", "")
     btns = flat(common.main_menu_kb())
-    assert not any(b.web_app for b in btns) and len(btns) == 6
+    assert not any(b.web_app for b in btns) and len(btns) == 7
 
 
 def test_menu_with_webapp_url_puts_app_button_first(monkeypatch):
@@ -24,7 +24,7 @@ def test_menu_with_webapp_url_puts_app_button_first(monkeypatch):
     kb = common.main_menu_kb()
     first = kb.inline_keyboard[0]
     assert len(first) == 1 and first[0].web_app.url == "https://bot.example.com"
-    assert len(flat(kb)) == 7
+    assert len(flat(kb)) == 8
     assert all(b.callback_data for b in flat(kb)[1:])
 
 

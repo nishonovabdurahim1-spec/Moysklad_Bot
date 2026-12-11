@@ -73,11 +73,33 @@ async def match_line(item: dict) -> dict:
     return {**item, "status": status, "matches": top}
 
 
+async def learned_line(item: dict, entry: dict) -> dict:
+    """Lug'atdan topilgan qator: bot nimani qo'shishini aniq ko'rsatadi (admin o'rgatgan so'z)."""
+    import comment_alias
+    found, missing = await comment_alias.products_of(entry)
+    base = {**item, "learned": True, "alias": entry["phrase"], "per": entry.get("per") or 1}
+    if missing:
+        return {**base, "status": "bad", "matches": [{"id": "", "name": n, "uom": "", "score": 1.0} for n in found],
+                "error": f"Lug'atdagi «{'», «'.join(missing)}» MoySklad'da topilmadi — lug'atni yangilang"}
+    fq = comment_alias.final_qty(entry, item["qty"], item.get("unit"))
+    return {**base, "status": "ok", "final_qty": fq,
+            "matches": [{"id": f["id"], "name": f["name"], "uom": f["uom"], "score": 1.0} for f in found]}
+
+
 async def preview(text: str) -> list[dict]:
     import asyncio
+
+    import comment_alias
+    import database
+    dictionary = database.comment_aliases_all()
     sem = asyncio.Semaphore(4)
 
     async def one(it):
         async with sem:
+            entry = comment_alias.lookup(it["name"], dictionary)
+            if entry and it["qty"]:
+                return await learned_line(it, entry)
+            if entry:                                       # so'z o'rgatilgan, lekin miqdor yo'q
+                return {**it, "status": "noqty", "matches": [], "learned": True, "alias": entry["phrase"]}
             return await match_line(it) if it["qty"] else {**it, "status": "noqty", "matches": []}
     return await asyncio.gather(*(one(i) for i in parse_comment(text)))

@@ -364,7 +364,8 @@ def format_preview(ctx: dict) -> str:
             "",
             "📝 <b>Buyurtma izohi:</b>",
             esc(comment[:1000]),
-            "<i>⚠️ Izohda qo'shimcha zakaz bo'lishi mumkin — tekshiring.</i>",
+            "<i>🤖 Izohdagi mahsulotlar otgruzka paytida avtomatik qo'shiladi (aniq topilganlari).</i>" if config.COMMENT_ITEMS
+            else "<i>⚠️ Izohda qo'shimcha zakaz bo'lishi mumkin — tekshiring.</i>",
         ]
     lines += ["", f"Otgruzka qilinsa, holati «{esc(config.SHIP_DEMAND_STATE)}» bo'ladi."]
     return "\n".join(lines)
@@ -387,6 +388,28 @@ async def check_order(order_id: str) -> str | None:
     return format_preview(ctx)
 
 
+async def apply_comment_items(ctx: dict) -> list[str]:
+    """Zakaz izohidagi mahsulotlarni (AI tahlili) otgruzka pozitsiyalariga qo'shadi. Qaytaradi: adminga xabar qatorlari.
+    Izoh tahlili xato bersa ham otgruzka to'xtamaydi (faqat log)."""
+    if not config.COMMENT_ITEMS:
+        return []
+    comment = (ctx["order"].get("description") or "").strip()
+    if not comment:
+        return []
+    try:
+        import comment_ai
+        items = await comment_ai.extract(comment)
+        if not items:
+            return []
+        price_type = ((ctx.get("agent") or {}).get("priceType") or {}).get("name")
+        res = await comment_ai.resolve(items, ctx.get("rows") or [], price_type)
+    except Exception:
+        logger.exception("Zakaz izohini tahlil qilib bo'lmadi (otgruzka davom etadi)")
+        return []
+    ctx["positions"] = list(ctx["positions"]) + res["positions"]
+    return [f"✅ Qo'shildi: {x}" for x in res["added"]] + [f"⚠️ Qo'shilmadi: {x}" for x in res["skipped"]]
+
+
 async def create_shipment(order_id: str, store_id: str | None = None,
                           state_name: str | None = None, promote: bool = False,
                           moment: str | None = None) -> dict:
@@ -401,6 +424,7 @@ async def create_shipment(order_id: str, store_id: str | None = None,
             raise ShippingError("Tanlangan ombor topilmadi.")
         ctx["store"] = {"name": st["name"], "meta": api.make_meta("store", store_id)["meta"]}
     adjustments = await apply_standards(ctx)
+    notes = await apply_comment_items(ctx)
     state_meta = await get_demand_state_meta(state_name)
     payment_attr = await get_payment_attribute()
     body = build_demand_body(ctx, state_meta, payment_attr)
@@ -409,6 +433,9 @@ async def create_shipment(order_id: str, store_id: str | None = None,
         body["moment"] = moment
     logger.info("Otgruzka yaratilmoqda: buyurtma %s", ctx["order"].get("name"))
     demand = await api._request("POST", "/entity/demand", json_body=body)
+    if notes:
+        demand["_notes"] = notes
+        logger.info("Izoh bo'yicha (%s): %s", ctx["order"].get("name"), "; ".join(notes))
     if adjustments:
         demand["_adjustments"] = adjustments
         logger.info("Standartga yaxlitlandi (%s): %s", ctx["order"].get("name"), "; ".join(adjustments))

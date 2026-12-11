@@ -72,7 +72,7 @@ def test_run_auto_ship_marks_messages(env, monkeypatch):
 
     async def create(oid, **kw): return {"name": "888"}
 
-    async def fake_mark(bot, oid, name, state=None, auto=False, adjust=None): shipped.append((oid, name, auto))
+    async def fake_mark(bot, oid, name, state=None, auto=False, adjust=None, notes=None): shipped.append((oid, name, auto))
     monkeypatch.setattr(autoship, "create_shipment", create)
     import handlers.ship_cb as cb
     monkeypatch.setattr(cb, "mark_shipped", fake_mark)
