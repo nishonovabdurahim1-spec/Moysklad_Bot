@@ -709,7 +709,7 @@ def format_status(rows: list[dict]) -> str:
         for r in pending[:15]:
             out.append(f"  • №{_e(r['order_no'])} — {_e(r.get('store_name'))}: {STATUS_LABEL.get(r['status'], r['status'])}")
     if done:
-        out.append(f"\n✅ <b>Oxirgi otgruzkalar:</b>")
+        out.append("\n✅ <b>Oxirgi otgruzkalar:</b>")
         for r in done[:5]:
             out.append(f"  • №{_e(r['order_no'])} — {_e(r.get('store_name'))} → №{_e(r.get('demand_name'))}")
     if not pending and not done:

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 import config
 import moysklad_api as api
-from appdata import _agent_id, _assort_id, _id_from_href, _pos_id
+from appdata import _agent_id, _assort_id, _id_from_href
 
 logger = logging.getLogger(__name__)
 

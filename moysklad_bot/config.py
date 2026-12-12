@@ -193,6 +193,9 @@ BALANCE_SOURCE_KEYWORDS = [k.strip().lower() for k in
 # Zakaz izohidagi mahsulotlar (masalan «+ 5 ta fanta») otgruzka paytida AI tahlili bilan avtomatik qo'shiladi. O'chirish: COMMENT_ITEMS=0
 COMMENT_ITEMS = os.getenv("COMMENT_ITEMS", "1").strip().lower() not in ("0", "false", "no", "off", "")
 
+# Baza zaxirasi: har kuni shu vaqtda (Toshkent) bot.db adminlarga fayl qilib yuboriladi; bo'sh = o'chiq. Tiklash: faylga javob qilib /tiklash
+BACKUP_AT = os.getenv("BACKUP_AT", "03:00").strip()
+
 # Qarzdorlikni yopish (/qarz): 1 = to'lov hujjatlari haqiqatan yaratiladi, 0 = faqat ko'rsatadi (sinov)
 DEBT_LIVE = os.getenv("DEBT_LIVE", "1").strip().lower() in ("1", "true", "yes")
 
