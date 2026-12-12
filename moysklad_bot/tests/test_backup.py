@@ -101,3 +101,42 @@ async def test_restore_callback_flow():
     cb3 = _Cb()
     await zaxira.cb_yes(cb3, _Bot(b"junk"))
     assert "⚠️" in cb3.message.texts[-1]
+
+
+class _TextMsg:
+    def __init__(self, text="x"):
+        self.from_user = type("U", (), {"id": 8654340733})()
+        self.text = text
+        self.out = []
+
+    async def answer(self, t, **kw):
+        self.out.append(t)
+
+
+@pytest.mark.asyncio
+async def test_text_handlers_survive_missing_state():
+    """Filtr o'tgach holat o'chirilgan bo'lsa KeyError emas, tushunarli xabar chiqadi."""
+    from handlers import qarz, viloyat_chat
+    m = _TextMsg()
+    viloyat_chat._AWAIT.pop(8654340733, None)
+    await viloyat_chat.on_answer(m)
+    assert "Muddati" in m.out[-1]
+    m2 = _TextMsg()
+    qarz._QA.pop(8654340733, None)
+    await qarz.on_text(m2)
+    assert "Muddati" in m2.out[-1]
+
+
+def test_callback_prefixes_do_not_collide():
+    """Zaxira tugmalari boshqa routerlarning callback prefiksi bilan to'qnashmasin (bk: = chooser «Orqaga» edi)."""
+    import re
+    from handlers import zaxira
+    mine = {"zx:yes", "zx:no"}
+    import pathlib
+    other = pathlib.Path(zaxira.__file__).parent
+    for f in other.glob("*.py"):
+        if f.name == "zaxira.py":
+            continue
+        src = f.read_text(encoding="utf-8")
+        for pref in re.findall(r'startswith\(\(?"([a-z_]+:)"', src) + re.findall(r'regexp\(r"\^\(?([a-z_]+):', src):
+            assert not any(m.startswith(pref) for m in mine), (f.name, pref)

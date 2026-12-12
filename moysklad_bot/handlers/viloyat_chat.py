@@ -391,7 +391,10 @@ class _Awaiting(BaseFilter):
 @router.message(F.text & ~F.text.startswith("/"), _Awaiting())
 async def on_answer(message: Message):
     user_id = message.from_user.id
-    aw = _AWAIT[user_id]
+    aw = _AWAIT.get(user_id)           # filtr o'tgach, parallel xabar holatni o'chirib ulgurishi mumkin — KeyError bo'lmasin
+    if not aw:
+        await message.answer("Muddati o'tdi, yuk xati rasmini qayta yuboring.")
+        return
     full = (message.text or "").strip()
     sid, stage, text = aw["sid"], aw["stage"], full[:120]
     if sid not in _SESS:

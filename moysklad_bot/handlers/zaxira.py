@@ -46,8 +46,8 @@ async def _ask(message: Message):
         return
     _PENDING[message.from_user.id] = {"file_id": doc.file_id, "t": time.time()}
     kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="✅ Ha, tiklash", callback_data="bk:yes"),
-        InlineKeyboardButton(text="❌ Bekor", callback_data="bk:no")]])
+        InlineKeyboardButton(text="✅ Ha, tiklash", callback_data="zx:yes"),
+        InlineKeyboardButton(text="❌ Bekor", callback_data="zx:no")]])
     await message.answer(f"♻️ <b>{esc(doc.file_name or 'zaxira')}</b> dan tiklansinmi?\n\n"
                          "Hozirgi baza (viloyat lug'ati, filiallar, standartlar va h.k.) shu fayldagisi bilan <b>almashtiriladi</b>.",
                          reply_markup=kb)
@@ -63,14 +63,14 @@ async def doc_tiklash(message: Message):
     await _ask(message)
 
 
-@router.callback_query(F.data == "bk:no")
+@router.callback_query(F.data == "zx:no")
 async def cb_no(callback: CallbackQuery):
     _PENDING.pop(callback.from_user.id, None)
     await callback.message.edit_text("Bekor qilindi.")
     await callback.answer()
 
 
-@router.callback_query(F.data == "bk:yes")
+@router.callback_query(F.data == "zx:yes")
 async def cb_yes(callback: CallbackQuery, bot: Bot):
     p = _PENDING.pop(callback.from_user.id, None)
     if not p or time.time() - p["t"] > _TTL:

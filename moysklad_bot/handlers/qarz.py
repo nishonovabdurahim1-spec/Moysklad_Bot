@@ -410,7 +410,10 @@ def parse_amount(text: str) -> int | None:
 
 @router.message(F.text & ~F.text.startswith("/"), _Awaiting())
 async def on_text(message: Message):
-    aw = _QA[message.from_user.id]
+    aw = _QA.get(message.from_user.id)     # parallel xabar holatni o'chirgan bo'lishi mumkin
+    if not aw:
+        await message.answer("Muddati o'tdi, /qarz ni qaytadan boshlang.")
+        return
     sid = aw["sid"]
     s = _Q.get(sid)
     if not s:
