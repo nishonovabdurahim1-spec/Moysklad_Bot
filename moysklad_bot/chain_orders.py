@@ -240,6 +240,34 @@ def _lock(key: str) -> asyncio.Lock:
     return _locks.setdefault(key, asyncio.Lock())
 
 
+def store_number(store: str) -> str:
+    """Do'kon nomi boshidagi raqam: «28 Чирчик…» / «Т17 Гринвич» / «09 Саракулька» -> «28» / «17» / «9». Raqam bo'lmasa ''."""
+    m = re.match(r"\s*[TТtт]?\s*0*(\d{1,4})(?!\d)", store or "")
+    return m.group(1) if m else ""
+
+
+async def _find_by_store_number(order: ChainOrder) -> list[dict]:
+    """MoySklad'da do'kon raqami bo'yicha kontragentlar: «T28 ТЕГЕН ВЕСНА» ← Excel'dagi «28 Чирчик микрорайон-1».
+    Mos: nom «Т<raqam>» bilan boshlanadi, YOKI kompaniya nomi bor va raqam alohida so'z sifatida keladi."""
+    num = store_number(order.store)
+    if not num:
+        return []
+    company_n = norm(order.company)
+    seen: dict[str, dict] = {}
+    for q in (f"Т{num}", f"T{num}"):                       # kirill va lotin «T»
+        for r in await api.search_counterparty(q, limit=50):
+            seen.setdefault(api.entity_id(r), r)
+    t_pat = re.compile(rf"^[tт]\s?0*{num}(?!\d)")
+    n_pat = re.compile(rf"(^| )0*{num}( |$)")
+    out = []
+    for r in seen.values():
+        nm = norm(r.get("name"))
+        if t_pat.search(nm) or (company_n and company_n in nm and n_pat.search(nm)):
+            out.append(r)
+    pref = [r for r in out if company_n and company_n in norm(r.get("name"))]
+    return pref or out
+
+
 async def resolve_counterparty(order: ChainOrder) -> dict:
     """{id, name, created, price_type}. Tartib: eslab qolingan moslik -> MoySklad qidiruvi -> yangi yaratish."""
     key = store_key(order.company, order.store)
@@ -251,6 +279,18 @@ async def resolve_counterparty(order: ChainOrder) -> dict:
                     "price_type": (row.get("priceType") or {}).get("name") or ""}
         except api.MoySkladNotFound:
             logger.info("Kontragent %s o'chirilgan, qayta qidiriladi", saved["agent_id"])
+    by_num = await _find_by_store_number(order)               # avval do'kon raqami («28» ↔ «T28 ТЕГЕН …»)
+    if len(by_num) > 1:
+        names = ", ".join(r.get("name", "?") for r in by_num[:5])
+        raise ChainError(f"«{order.store}» (№{store_number(order.store)}) uchun bir nechta kontragent topildi: {names}. "
+                         f"Keraklisining nomini o'zgartiring yoki ortiqchasini o'chiring.")
+    if by_num:
+        row = by_num[0]
+        agent_id = api.entity_id(row)
+        full = await api._request("GET", f"/entity/counterparty/{agent_id}")
+        database.chain_store_set(key, agent_id, row.get("name", ""))
+        return {"id": agent_id, "name": row.get("name", ""), "created": False,
+                "price_type": (full.get("priceType") or {}).get("name") or ""}
     store_n, company_n = norm(order.store), norm(order.company)
     rows = await api.search_counterparty(order.store, limit=20)
     pat = re.compile(rf"(^| ){re.escape(store_n)}( |$)")

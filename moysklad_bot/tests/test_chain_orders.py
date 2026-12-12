@@ -256,3 +256,53 @@ class FormatTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoreNumberTests(unittest.IsolatedAsyncioTestCase):
+    """Excel'dagi «28 Чирчик микрорайон-1» ↔ MoySklad'dagi «T28 ТЕГЕН ВЕСНА» (do'kon raqami bo'yicha)."""
+    def setUp(self):
+        self.fake = ChainFake()
+        self.addCleanup(install(self.fake))
+        chain_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "announced_orders"):
+                c.execute(f"DELETE FROM {t}")
+
+    def order(self, store, company="Теген"):
+        o = chain_orders.parse(sample_bytes())
+        o.store, o.company = store, company
+        return o
+
+    def test_store_number(self):
+        n = chain_orders.store_number
+        self.assertEqual([n("28 Чирчик микрорайон-1"), n("Т17 Гринвич"), n("T17 Гринвич"), n("09 Саракулька"), n("Андижан")],
+                         ["28", "17", "17", "9", ""])
+
+    async def test_matches_t_number_counterparty_without_creating(self):
+        for cid, nm in (("a", "T28 ТЕГЕН ВЕСНА"), ("b", "T2 ТЕГЕН ДРУГОЙ"), ("c", "T280 ТЕГЕН ДРУГОЙ"), ("d", "T1 ТЕГЕН РИСОВЫЙ")):
+            self.fake.add_cp(name=nm, cid=cid)
+        cp = await chain_orders.resolve_counterparty(self.order("28 Чирчик микрорайон-1"))
+        self.assertEqual((cp["id"], cp["created"]), ("a", False))
+        self.assertEqual(self.fake.created_cp, [])
+
+    async def test_cyrillic_t_and_name_without_company(self):
+        self.fake.add_cp(name="Т32 ТРОИЦКИЙ", cid="x")                  # kirill «Т», nomda «ТЕГЕН» yo'q
+        cp = await chain_orders.resolve_counterparty(self.order("32 Чирчик Троицк"))
+        self.assertEqual(cp["id"], "x")
+
+    async def test_leading_zero_and_t_prefix_in_excel(self):
+        self.fake.add_cp(name="T9 ТЕГЕН САРАКУЛЬКА", cid="s")
+        self.assertEqual((await chain_orders.resolve_counterparty(self.order("09 Саракулька")))["id"], "s")
+        chain_orders.clear_cache()
+        self.assertEqual((await chain_orders.resolve_counterparty(self.order("Т9 Саракулька")))["id"], "s")
+
+    async def test_two_counterparties_with_same_number_stop(self):
+        self.fake.add_cp(name="T28 ТЕГЕН ВЕСНА", cid="a")
+        self.fake.add_cp(name="T28 ТЕГЕН ВЕСНА (дубль)", cid="b")
+        with self.assertRaises(chain_orders.ChainError):
+            await chain_orders.resolve_counterparty(self.order("28 Чирчик микрорайон-1"))
+
+    async def test_other_company_with_same_number_is_not_used(self):
+        self.fake.add_cp(name="Корзинка 28 Центр", cid="k")
+        cp = await chain_orders.resolve_counterparty(self.order("28 Чирчик микрорайон-1"))
+        self.assertTrue(cp["created"])                                   # Теген bilan bog'liq emas — yangi yaratiladi

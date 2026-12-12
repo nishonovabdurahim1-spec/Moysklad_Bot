@@ -290,7 +290,7 @@ Ilovani haqiqiy brauzerda sinash (ixtiyoriy): `pip install playwright && playwri
 
 Zanjir do'konlaridan (masalan «Теген») keladigan Excel zakazni (`.xls` / `.xlsx`) botga shunchaki yuborasiz — qolganini bot qiladi.
 
-**Oqim:** fayl o'qiladi → do'kon bo'yicha MoySklad kontragenti topiladi (yo'q bo'lsa «Компания + Название магазина» nomi bilan **yaratiladi**) →
+**Oqim:** fayl o'qiladi → kontragent topiladi: avval do'kon **raqami** bo'yicha (Excel'dagi «28 Чирчик микрорайон-1» ↔ MoySklad'dagi «T28 ТЕГЕН ВЕСНА»), so'ng nom bo'yicha; topilmasa «Компания + Название магазина» nomi bilan **yaratiladi** →
 mahsulotlar shtrixkod bo'yicha topiladi → narx **faqat MoySklad'dagi kontragentning narx turidan** olinadi (fayldagi «Цена закупки» hisobga olinmaydi) →
 zakaz pokupatelya ochiladi → mavjud avto-otgruzka mantig'i otgruzka yaratadi (tashkilot qoidasi, Green life ombori, «Точка» holati, «Тип оплаты»).
 
