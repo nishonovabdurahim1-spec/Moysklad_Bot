@@ -102,6 +102,41 @@ def test_orange_theme_is_readable_too():
     assert contrast(mix(navy, "#C2763C", 66), cream) >= 4.5         # 'Jami' paneli matni
 
 
+def _skins() -> dict[str, dict]:
+    """CSS dagi html[data-skin="..."] bloklari: kalit -> ranglar."""
+    out = {}
+    for key, body in re.findall(r'html\[data-skin="(\w+)"\]\{([^}]*)\}', HTML):
+        def g(n: str, body: str = body) -> str | None:
+            m = re.search(rf"--{n}:(#[0-9A-Fa-f]{{6}})", body)
+            return m.group(1).upper() if m else None
+        out[key] = {"navy": g("navy"), "cream": g("cream"), "coral": g("coral"), "vio": g("vio"),
+                    "on_coral": g("on-coral") or g("navy"), "flat": "--coral-hi:var(--coral)" in body}
+    return out
+
+
+def test_every_random_skin_has_css_and_js_entry():
+    """Ilova har ochilganda tasodifiy tanlaydigan mavzular: JS ro'yxati va CSS bloklari mos bo'lishi kerak."""
+    js_keys = re.findall(r"^\s{2}(\w+):\s+\[\"", HTML, re.M)
+    assert len(js_keys) >= 8, "kamida 8 ta mavzu bo'lishi kerak"
+    assert js_keys[0] == "lavanda", "lavanda — :root dagi asosiy palitra"
+    assert set(js_keys) - {"lavanda"} == set(_skins()), "har bir mavzu uchun CSS bloki kerak"
+
+
+def test_every_skin_is_readable():
+    for key, s in _skins().items():
+        navy, cream, coral, vio, on_c = s["navy"], s["cream"], s["coral"], s["vio"], s["on_coral"]
+        assert all((navy, cream, coral, vio)), f"{key}: 4 ta brend rangi to'liq emas"
+        assert contrast(navy, cream) >= 7 and contrast(navy, CARD) >= 7, f"{key}: asosiy matn"
+        hint = mix(navy, cream, 70)
+        assert contrast(hint, CARD) >= 4.5 and contrast(hint, cream) >= 4.5, f"{key}: ikkinchi darajali matn"
+        coral_hi = coral if s["flat"] else mix(coral, "#FFFFFF", 74)
+        for bg in (coral_hi, coral, mix(coral, navy, 92)):
+            assert contrast(on_c, bg) >= 4.5, f"{key}: tugma matni / {bg}"
+        for bg in (vio, mix(vio, navy, 86)):
+            assert contrast("#FFFFFF", bg) >= 4.5, f"{key}: binafsha (vio) ustidagi oq matn / {bg}"
+        assert contrast(cream, mix(navy, vio, 62)) >= 4.5, f"{key}: 'Jami' paneli"
+
+
 def test_telegram_theme_does_not_override_brand_colors():
     assert "--tg-theme-" not in HTML, "Telegram mavzusi brend ranglarini buzmasligi kerak"
 
