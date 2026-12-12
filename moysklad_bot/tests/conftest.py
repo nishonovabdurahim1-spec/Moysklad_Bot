@@ -32,6 +32,7 @@ def no_retry_sleep(monkeypatch):
     """MoySklad qayta urinishlari testlarda kutib o'tirmasin."""
     import moysklad_api
     monkeypatch.setattr(moysklad_api, "_RETRY_DELAYS", (0, 0, 0))
+    monkeypatch.setattr(moysklad_api, "_RATE_LIMIT_DELAYS", (0, 0, 0, 0, 0, 0))
 
 
 @pytest.fixture(autouse=True)

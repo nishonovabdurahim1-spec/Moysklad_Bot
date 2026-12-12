@@ -299,7 +299,9 @@ MoySklad'da kontragent kartochkasiga «Тип цен» ni belgilang va mahsulotl
 botdagi **«🔁 Qayta urinish»** tugmasini bosing (faylni qayta yuborish shart emas). `/zanjir` — kutayotgan va oxirgi zakazlar,
 «Hammasini qayta urinish» tugmasi bilan hammasini birdan ishga tushirish mumkin.
 
-**Himoya:** bir xil zakaz raqami ikki marta ochilmaydi; narxi yo'q, mahsuloti topilmagan yoki kontragenti noaniq zakaz ochilmaydi va sababi aytiladi;
+**Limit:** ko'p fayl bir vaqtda kelsa zakazlar navbat bilan ishlanadi; MoySklad 429 (so'rovlar limiti) bersa bot o'zi kutib qayta urinadi.
+>
+> **Himoya:** bir xil zakaz raqami ikki marta ochilmaydi; narxi yo'q, mahsuloti topilmagan yoki kontragenti noaniq zakaz ochilmaydi va sababi aytiladi;
 otgruzka xato bersa zakaz saqlanadi va qayta urinishda takror ochilmaydi. Qoldig'i nol yoki minus mahsulot ham yuboriladi.
 
 **Sozlama:** `CHAIN_AUTO_SHIP=0` — faqat zakaz ochiladi, otgruzka qo'lda (standart `1`).

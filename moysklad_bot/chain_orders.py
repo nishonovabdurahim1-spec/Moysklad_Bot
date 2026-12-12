@@ -367,7 +367,8 @@ async def import_order(order: ChainOrder, auto_ship: bool | None = None) -> Resu
     auto_ship = config.CHAIN_AUTO_SHIP if auto_ship is None else auto_ship
     key = store_key(order.company, order.store)
     res = Result(status=ERROR, order_no=order.order_no, store=order.store)
-    async with _lock(key):
+    # Bir vaqtda ko'p fayl kelsa (16 ta do'kon) — zakazlar navbat bilan ishlanadi, MoySklad limitiga (429) urilmaslik uchun
+    async with _lock("__queue__"), _lock(key):
         prev = database.chain_order_get(order.order_no)
         if prev and prev["status"] == SHIPPED:
             res.status, res.demand, res.ms_order = DUPLICATE, prev.get("demand_name") or "", prev.get("ms_order_name") or ""

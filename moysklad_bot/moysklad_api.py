@@ -99,6 +99,32 @@ async def close_session() -> None:
 # Faqat GET (o'qish) qayta uriniladi — POST/PUT ni takrorlash hujjatni ikki marta yaratib qo'yishi mumkin.
 _RETRY_STATUSES = {429, 502, 503, 504}
 _RETRY_DELAYS = (0.5, 1.5, 3.0)      # soniya; har bir qayta urinishdan oldin kutish
+# 429 (so'rovlar limiti): so'rov MoySklad tomonidan umuman bajarilmaydi, shuning uchun POST/PUT ni ham xavfsiz takrorlash mumkin.
+_RATE_LIMIT_DELAYS = (1.0, 2.0, 3.0, 5.0, 8.0, 10.0)
+_MAX_PARALLEL = 4                     # MoySklad bir vaqtda 5 tadan ortiq so'rovga ruxsat bermaydi (45 ta / 3 soniya)
+_sems: dict[int, asyncio.Semaphore] = {}
+
+
+def _sem() -> asyncio.Semaphore:
+    """Hamma MoySklad so'rovlari uchun umumiy navbat (event loop'ga bog'langan)."""
+    loop = id(asyncio.get_running_loop())
+    if loop not in _sems:
+        _sems.clear()
+        _sems[loop] = asyncio.Semaphore(_MAX_PARALLEL)
+    return _sems[loop]
+
+
+def _retry_after(resp) -> float | None:
+    """MoySklad 429 da kutish vaqtini millisekundda beradi (X-Lognex-Retry-After); bo'lmasa None."""
+    for h in ("X-Lognex-Retry-After", "Retry-After"):
+        v = (getattr(resp, "headers", None) or {}).get(h)
+        try:
+            if v is not None:
+                secs = float(v) / (1000 if h.startswith("X-Lognex") else 1)
+                return min(max(secs, 0.0), 15.0)
+        except ValueError:
+            pass
+    return None
 
 
 async def _request(method: str, path: str, *, params: dict | None = None,
@@ -107,14 +133,17 @@ async def _request(method: str, path: str, *, params: dict | None = None,
     O'qish (GET) so'rovlari vaqtinchalik xatoda (503, 502, 504, 429, tarmoq) bir necha marta qayta uriniladi."""
     url = path if path.startswith("http") else f"{MOYSKLAD_BASE_URL}{path}"
     retries = _RETRY_DELAYS if method.upper() == "GET" else ()
-    attempt = 0
+    attempt = rl_attempt = 0
     while True:
+        wait_429 = None
         try:
-            async with _get_session().request(
+            async with _sem(), _get_session().request(
                 method, url, headers=_headers(), params=params, json=json_body
             ) as resp:
                 text = await resp.text()
                 status = resp.status
+                if status == 429:
+                    wait_429 = _retry_after(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             if attempt < len(retries):
                 logger.warning("MoySklad aloqa xatosi (%s), qayta urinish %s/%s: %s",
@@ -125,7 +154,15 @@ async def _request(method: str, path: str, *, params: dict | None = None,
             logger.error("MoySklad bilan aloqa xatosi: %s", e)
             raise MoySkladError("MoySklad bilan aloqa o'rnatib bo'lmadi, keyinroq urinib ko'ring.") from e
 
-        if status in _RETRY_STATUSES and attempt < len(retries):
+        if status == 429 and rl_attempt < len(_RATE_LIMIT_DELAYS):
+            delay = max(wait_429 or 0.0, _RATE_LIMIT_DELAYS[rl_attempt])
+            if _RATE_LIMIT_DELAYS[rl_attempt] == 0:             # testlar uchun: kutmasdan
+                delay = 0
+            logger.warning("MoySklad 429 (%s), %.1f s kutilmoqda (%s/%s)", path, delay, rl_attempt + 1, len(_RATE_LIMIT_DELAYS))
+            await asyncio.sleep(delay)
+            rl_attempt += 1
+            continue
+        if status in _RETRY_STATUSES and status != 429 and attempt < len(retries):
             # 1-urinish odatda yordam beradi: ogohlantirish emas, oddiy INFO; 2-urinishdan boshlab WARNING
             logger.log(logging.INFO if attempt == 0 else logging.WARNING,
                        "MoySklad %s (%s), qayta urinish %s/%s", status, path, attempt + 1, len(retries))

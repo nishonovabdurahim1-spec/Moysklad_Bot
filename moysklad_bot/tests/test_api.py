@@ -195,3 +195,51 @@ def test_export_print_pdf_no_token_to_storage(monkeypatch):
     assert "Bearer" in sess.calls[0][1]["Authorization"]
     assert "Bearer" in sess.calls[1][1]["Authorization"]
     assert not sess.calls[2][1]                      # fayl saqlash manziliga token yuborilmaydi (aks holda 400)
+
+
+# ---------- 429 (so'rovlar limiti) ----------
+class _FakeResp:
+    def __init__(self, status, body="{}", headers=None):
+        self.status, self._body, self.headers = status, body, headers or {}
+
+    async def text(self):
+        return self._body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class _FakeSession:
+    def __init__(self, statuses):
+        self.statuses, self.calls = list(statuses), []
+
+    def request(self, method, url, **kw):
+        self.calls.append(method)
+        return _FakeResp(self.statuses.pop(0), '{"ok": true}', {"X-Lognex-Retry-After": "0"})
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_429_is_retried_for_every_method(monkeypatch, method):
+    sess = _FakeSession([429, 429, 200])
+    monkeypatch.setattr(api, "_get_session", lambda: sess)
+    out = run(api._request(method, "/entity/product", json_body={} if method == "POST" else None))
+    assert out == {"ok": True} and len(sess.calls) == 3          # 429 so'rovni bajarmaydi — POST ni takrorlash xavfsiz
+
+
+def test_429_gives_up_after_all_attempts(monkeypatch):
+    sess = _FakeSession([429] * 20)
+    monkeypatch.setattr(api, "_get_session", lambda: sess)
+    with pytest.raises(api.MoySkladError, match="429"):
+        run(api._request("GET", "/entity/product"))
+    assert len(sess.calls) == len(api._RATE_LIMIT_DELAYS) + 1
+
+
+def test_non_429_post_error_is_not_retried(monkeypatch):
+    sess = _FakeSession([503, 200])
+    monkeypatch.setattr(api, "_get_session", lambda: sess)
+    with pytest.raises(api.MoySkladError):
+        run(api._request("POST", "/entity/demand", json_body={}))
+    assert len(sess.calls) == 1                                    # 503 da POST qayta yuborilmaydi (dublikat xavfi)
