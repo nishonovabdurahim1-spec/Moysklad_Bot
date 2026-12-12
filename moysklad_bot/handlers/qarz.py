@@ -139,10 +139,15 @@ def v_confirm(s: dict) -> tuple[str, InlineKeyboardMarkup]:
 # Kirish
 # ----------------------------------------------------------------------
 async def _search(message: Message, sid: str, text: str) -> None:
+    await message.answer("🔎 Qidirilmoqda...")
     try:
         rows = await api.search_counterparty(text.strip()[:80], limit=8)
     except api.MoySkladError as e:
         await message.answer(f"⚠️ MoySklad'dan qidirib bo'lmadi: {esc(str(e))}")
+        return
+    except Exception as e:                                   # tarmoq/vaqt tugashi va h.k. — indamay qolmaslik uchun
+        logger.exception("Qarz: kontragent qidirishda kutilmagan xato")
+        await message.answer(f"⚠️ Qidirishda xato: {esc(type(e).__name__)}. Qaytadan yozing.")
         return
     if not rows:
         await message.answer(f"«{esc(text)}» nomli kontragent topilmadi. Boshqacha yozing (nomning bir qismini).")
@@ -165,6 +170,10 @@ async def _open(target: Message, sid: str, agent: dict, edit: bool = False) -> N
         s["dems"] = await debts.unpaid_demands(s["agent"]["id"])
     except api.MoySkladError as e:
         await target.answer(f"⚠️ Otgruzkalarni o'qib bo'lmadi: {esc(str(e))}")
+        return
+    except Exception as e:
+        logger.exception("Qarz: otgruzkalarni o'qishda kutilmagan xato")
+        await target.answer(f"⚠️ Otgruzkalarni o'qishda xato: {esc(type(e).__name__)}. Qaytadan urinib ko'ring.")
         return
     if not s["dems"]:
         _Q.pop(sid, None)
