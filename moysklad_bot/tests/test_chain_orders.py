@@ -59,13 +59,24 @@ class ChainFake(FakeMS):
             row = {"id": "cpNEW", "name": json_body["name"], "meta": meta("counterparty", "cpNEW")}
             self.cp_full["cpNEW"] = row
             return row
+        if method == "GET" and p.startswith("/entity/product/") and getattr(self, "by_id", None) is not None:
+            pid = p.rsplit("/", 1)[-1]
+            if pid in self.by_id:
+                return self.by_id[pid]
+            raise api.MoySkladNotFound("yo'q")
         if method == "GET" and p.startswith("/entity/counterparty/"):
             cid = p.rsplit("/", 1)[-1]
             if cid in self.cp_full:
                 return self.cp_full[cid]
             raise api.MoySkladNotFound("yo'q")
         if method == "GET" and p == "/entity/product":
-            return {"rows": self.products.get((params or {}).get("search", ""), [])}
+            prm = params or {}
+            if prm.get("filter", "").startswith("barcode="):
+                return {"rows": self.products.get(prm["filter"].split("=", 1)[1], []) if not getattr(self, "no_filter", False) else []}
+            if getattr(self, "by_name", None) and prm.get("search") in self.by_name:
+                v = self.by_name[prm["search"]]
+                return {"rows": v if isinstance(v, list) else [v]}
+            return {"rows": self.products.get(prm.get("search", ""), []) if not getattr(self, "no_search", False) else []}
         return await super().__call__(method, path, params=params, json_body=json_body)
 
 
@@ -114,7 +125,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(install(self.fake))
         chain_orders.clear_cache()
         with database._conn() as c:
-            for t in ("chain_orders", "chain_store", "announced_orders"):
+            for t in ("chain_orders", "chain_store", "chain_products", "announced_orders"):
                 c.execute(f"DELETE FROM {t}")
         self.order = chain_orders.parse(sample_bytes())
 
@@ -265,7 +276,7 @@ class StoreNumberTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(install(self.fake))
         chain_orders.clear_cache()
         with database._conn() as c:
-            for t in ("chain_orders", "chain_store", "announced_orders"):
+            for t in ("chain_orders", "chain_store", "chain_products", "announced_orders"):
                 c.execute(f"DELETE FROM {t}")
 
     def order(self, store, company="Теген"):
@@ -306,3 +317,124 @@ class StoreNumberTests(unittest.IsolatedAsyncioTestCase):
         self.fake.add_cp(name="Корзинка 28 Центр", cid="k")
         cp = await chain_orders.resolve_counterparty(self.order("28 Чирчик микрорайон-1"))
         self.assertTrue(cp["created"])                                   # Теген bilan bog'liq emas — yangi yaratiladi
+
+
+class ProductMatchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fake = ChainFake()
+        self.addCleanup(install(self.fake))
+        chain_orders.clear_cache()
+        with database._conn() as c:
+            c.execute("DELETE FROM chain_products")
+        self.item = chain_orders.ChainItem(sku="30559_", name="UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР._", unit="шт", qty=3,
+                                           file_price=0, barcode="4780069920100")
+
+    async def test_barcode_filter_finds_product_even_if_search_does_not(self):
+        self.fake.add_products()
+        self.fake.no_search = True
+        p = await chain_orders.resolve_product(self.item)
+        self.assertIsNotNone(p)
+
+    async def test_falls_back_to_search_when_filter_finds_nothing(self):
+        self.fake.add_products()
+        self.fake.no_filter = True
+        self.assertIsNotNone(await chain_orders.resolve_product(self.item))
+
+    async def test_name_match_ignores_brand_case_and_dots(self):
+        self.fake.no_filter = self.fake.no_search = True
+        prod = product("pb", "Птичье молоко Банан 160 гр.", "999")
+        self.fake.by_name = {"ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.": prod}          # brendsiz qidiruv
+        p = await chain_orders.resolve_product(self.item)
+        self.assertEqual(p["id"], "pb")
+
+    async def test_found_by_name_is_remembered_by_barcode(self):
+        self.fake.no_filter = self.fake.no_search = True
+        prod = product("pb", "Птичье молоко Банан 160 гр.", "999")
+        self.fake.by_name = {"ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.": prod}
+        await chain_orders.resolve_product(self.item)
+        self.assertEqual(database.chain_product_get("4780069920100")["product_id"], "pb")
+        chain_orders.clear_cache()
+        self.fake.by_name = {}                                              # endi qidiruvsiz, eslab qolingan moslik bo'yicha topiladi
+        self.fake.by_id = {"pb": prod}
+        self.assertEqual((await chain_orders.resolve_product(self.item))["id"], "pb")
+
+    async def test_remembered_product_deleted_in_moysklad_is_forgotten(self):
+        self.fake.no_filter = self.fake.no_search = True
+        database.chain_product_set("4780069920100", "gone", "Eski")
+        self.fake.by_id = {}
+        self.assertIsNone(await chain_orders.resolve_product(self.item))
+        self.assertIsNone(database.chain_product_get("4780069920100"))
+
+    async def test_different_flavor_is_not_matched(self):
+        self.fake.no_filter = self.fake.no_search = True
+        self.fake.by_name = {"ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.": product("px", "Птичье молоко Клубничный 160 гр.", "1")}
+        self.assertIsNone(await chain_orders.resolve_product(self.item))
+        self.assertIsNone(database.chain_product_get("4780069920100"))      # noto'g'ri moslik eslab qolinmaydi
+
+    async def test_two_equally_good_candidates_are_not_guessed(self):
+        self.fake.no_filter = self.fake.no_search = True
+        self.fake.by_name = {"ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.": [product("p1", "Птичье молоко Банан 160 гр.", "1"),
+                                                             product("p2", "Птичье молоко банан 160 ГР", "2")]}
+        self.assertIsNone(await chain_orders.resolve_product(self.item))
+
+
+class NameMatchTests(unittest.TestCase):
+    def test_rules(self):
+        m = chain_orders.name_matches
+        self.assertTrue(m("UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.", "Птичье молоко Банан 160 гр."))
+        self.assertTrue(m("Птичье молоко Банан 160 гр.", "UNIGEL Птичье молоко Банан 160 гр."))
+        self.assertFalse(m("UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.", "Птичье молоко Клубничный 160 гр."))
+        self.assertFalse(m("UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.", "Птичье молоко 160 гр."))          # umumiy nom — taxmin qilinmaydi
+        self.assertFalse(m("UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.", "Птичье молоко Банан 320 гр."))
+        self.assertFalse(m("", "Банан"))
+
+
+# ---------- ZIP ----------
+def _zip(entries: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, d in entries.items():
+            z.writestr(n, d)
+    return buf.getvalue()
+
+
+class ZipTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fake = ChainFake()
+        self.addCleanup(install(self.fake))
+        chain_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products", "announced_orders"):
+                c.execute(f"DELETE FROM {t}")
+
+    def test_extract_skips_non_excel_dirs_and_temp_files(self):
+        z = _zip({"a/order1.xls": b"x", "a/readme.txt": b"t", "__MACOSX/a/._order1.xls": b"m", "~$lock.xlsx": b"l", "order2.xlsx": b"y"})
+        files, notes = chain_orders.extract_excel_files(z)
+        self.assertEqual([n for n, _ in files], ["order1.xls", "order2.xlsx"])
+        self.assertEqual(len(notes), 1)
+
+    def test_extract_rejects_broken_and_empty_zip(self):
+        with self.assertRaises(chain_orders.ChainParseError):
+            chain_orders.extract_excel_files(b"bu zip emas")
+        with self.assertRaises(chain_orders.ChainParseError):
+            chain_orders.extract_excel_files(_zip({"a.txt": b"x"}))
+
+    def test_extract_rejects_too_many_files(self):
+        z = _zip({f"o{i}.xls": b"x" for i in range(chain_orders.ZIP_MAX_FILES + 1)})
+        with self.assertRaises(chain_orders.ChainParseError):
+            chain_orders.extract_excel_files(z)
+
+    async def test_import_many_continues_after_bad_file_and_summarizes(self):
+        self.fake.add_cp()
+        self.fake.add_products()
+        good = sample_bytes()
+        files, _ = chain_orders.extract_excel_files(_zip({"good.xlsx": good, "bad.xls": b"buzilgan", "dup.xlsx": good}))
+        results, problems = await chain_orders.import_many(files)
+        self.assertEqual(len(results), 1)                          # bitta yaxshi; buzilgan va takror — muammolar ro'yxatida
+        self.assertEqual(len(problems), 2)
+        text = chain_orders.format_summary(results, title="📦 <b>ZIP (3 fayl):</b>", problems=problems)
+        self.assertIn("ZIP (3 fayl)", text)
+        self.assertIn("bad.xls", text)
+        self.assertIn("ikki marta", text)

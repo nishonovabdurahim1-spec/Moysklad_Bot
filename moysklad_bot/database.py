@@ -187,6 +187,16 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS chain_products (   -- zanjir shtrixkodi/SKU -> MoySklad mahsuloti (nom bo'yicha topilganda eslab qolinadi)
+                code         TEXT PRIMARY KEY,
+                product_id   TEXT NOT NULL,
+                product_name TEXT,
+                updated_at   INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS chain_orders (     -- Excel zakazlar: holati va qayta urinish uchun ma'lumot
                 order_no      TEXT PRIMARY KEY,
                 store_key     TEXT,
@@ -547,3 +557,22 @@ def chain_orders_list(statuses: tuple[str, ...] | None = None, limit: int = 20) 
         else:
             rows = conn.execute("SELECT * FROM chain_orders ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+
+def chain_product_get(code: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM chain_products WHERE code = ?", (code,)).fetchone()
+        return dict(row) if row else None
+
+
+def chain_product_set(code: str, product_id: str, product_name: str) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO chain_products (code, product_id, product_name, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(code) DO UPDATE SET product_id = excluded.product_id, product_name = excluded.product_name, "
+            "updated_at = excluded.updated_at", (code, product_id, product_name, int(time.time())))
+
+
+def chain_product_delete(code: str) -> None:
+    with _conn() as conn:
+        conn.execute("DELETE FROM chain_products WHERE code = ?", (code,))

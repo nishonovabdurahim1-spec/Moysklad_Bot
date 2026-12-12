@@ -57,6 +57,7 @@ def clean_state():
         c.execute("DELETE FROM vil_meta")
         c.execute("DELETE FROM comment_aliases")
         c.execute("DELETE FROM box_sizes")
+        c.execute("DELETE FROM chain_products")
     import standards
     standards.reset_cache()
     import viloyat

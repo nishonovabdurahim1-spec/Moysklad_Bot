@@ -323,23 +323,92 @@ def _barcode_match(rows: list[dict], bc: str) -> dict | None:
     return None
 
 
+async def _search_products_safe(**params) -> list[dict]:
+    """Mahsulot qidiruvi; filtr/qidiruv xatosi butun zakazni to'xtatmasin (keyingi usulga o'tiladi). 429 ni api._request o'zi kutadi."""
+    try:
+        data = await api._request("GET", "/entity/product", params={"limit": 5, **params})
+        return data.get("rows", [])
+    except api.MoySkladNotFound:
+        return []
+
+
+_UNITS = {"гр", "г", "кг", "мл", "л", "шт", "литр", "gr", "kg", "ml"}
+
+
+def name_matches(excel_name: str, ms_name: str) -> bool:
+    """Zanjir nomi MoySklad nomi bilan bir xilmi? Harf registri, nuqta, ostki chiziq farqsiz; bitta farq ruxsat:
+    ikkala nomning FAQAT birinchi so'zi (brend, masalan «UNIGEL») ortiqcha bo'lishi mumkin.
+    «UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.» == «Птичье молоко Банан 160 гр.»; «…КЛУБНИЧНЫЙ…» != «…БАНАН…»."""
+    e, m = norm(excel_name).split(), norm(ms_name).split()
+    if not e or not m:
+        return False
+    se, sm = set(e), set(m)
+    extra_e, extra_m = se - sm, sm - se
+    if not extra_e and not extra_m:
+        return True
+    if not extra_m and extra_e <= {e[0]}:
+        return True
+    return not extra_e and extra_m <= {m[0]}
+
+
+def _name_queries(name: str) -> list[str]:
+    """MoySklad qidiruvi uchun variantlar: to'liq nom, brendsiz, brendsiz va og'irliksiz («птичье молоко банан»)."""
+    toks = name.split()
+    brandless = toks[1:]
+    core = [t for t in brandless if norm(t) not in _UNITS and not re.search(r"\d", t)]
+    out = [name, name.rstrip(". "), " ".join(brandless), " ".join(core)]
+    return [q for q in dict.fromkeys(q.strip() for q in out) if len(q) >= 3]
+
+
+async def _by_name(name: str) -> dict | None:
+    found: dict[str, dict] = {}
+    for q in _name_queries(name):
+        for r in await _search_products_safe(search=q, limit=30):
+            if name_matches(name, r.get("name") or ""):
+                found.setdefault(api.entity_id(r), r)
+        if found:
+            break
+    if len(found) == 1:
+        return next(iter(found.values()))
+    exact = [r for r in found.values() if norm(r.get("name")) == norm(name)]
+    return exact[0] if len(exact) == 1 else None             # bir nechta mos kelsa — taxmin qilmaymiz
+
+
+async def _remembered(code: str) -> dict | None:
+    saved = database.chain_product_get(code)
+    if not saved:
+        return None
+    try:
+        return await api._request("GET", f"/entity/product/{saved['product_id']}")
+    except api.MoySkladNotFound:
+        database.chain_product_delete(code)                      # mahsulot o'chirilgan — qayta qidiriladi
+        return None
+
+
 async def resolve_product(item: ChainItem) -> dict | None:
-    """MoySklad mahsuloti: avval shtrixkod, so'ng SKU (kod/artikul), so'ng aniq nom. Topilmasa None."""
-    ck = item.barcode or item.sku or norm(item.name)
+    """MoySklad mahsuloti. Tartib: 0) avval eslab qolingan moslik, 1) shtrixkod, 2) SKU (kod/artikul), 3) nom
+    (brend so'zi farqi hisobga olinmaydi — name_matches). Nom bo'yicha topilsa shtrixkod eslab qolinadi: keyingi zakazlar (boshqa
+    filiallar ham) darrov topadi. Topilmasa None."""
+    code = item.barcode or item.sku.strip("_ ")
+    ck = code or norm(item.name)
     if ck in _prod_cache:
         return _prod_cache[ck]
-    row = None
-    if item.barcode:
-        rows = await api.search_products(item.barcode, limit=5)
-        row = _barcode_match(rows, item.barcode) or (rows[0] if len(rows) == 1 else None)
+    row = await _remembered(code) if code else None
+    if row is None and item.barcode:
+        for params in ({"filter": f"barcode={item.barcode}"}, {"search": item.barcode}):
+            rows = await _search_products_safe(**params)
+            row = _barcode_match(rows, item.barcode) or (rows[0] if len(rows) == 1 else None)
+            if row is not None:
+                break
     sku = item.sku.strip("_ ")
     if row is None and sku:
-        rows = await api.search_products(sku, limit=5)
+        rows = await _search_products_safe(search=sku)
         row = next((r for r in rows if sku in (str(r.get("code") or ""), str(r.get("article") or ""))), None)
     if row is None:
-        nm = item.name.strip("_ ")
-        rows = await api.search_products(nm, limit=5)
-        row = next((r for r in rows if norm(r.get("name")) == norm(nm)), None)
+        row = await _by_name(item.name.strip("_ ").strip())
+        if row is not None and code:
+            database.chain_product_set(code, api.entity_id(row), row.get("name") or "")
+            logger.info("Zanjir mahsuloti nom bo'yicha moslandi: «%s» -> «%s» (%s eslab qolindi)", item.name, row.get("name"), code)
     if row is not None:
         _prod_cache[ck] = row
     return row
@@ -489,6 +558,68 @@ async def retry_all(auto_ship: bool | None = None) -> list[Result]:
 
 
 # ----------------------------------------------------------------------
+# ZIP: ko'p faylni bir yuborishda
+# ----------------------------------------------------------------------
+ZIP_MAX_FILES = 60
+ZIP_MAX_FILE_BYTES = 5_000_000
+ZIP_MAX_TOTAL_BYTES = 50_000_000
+
+
+def extract_excel_files(data: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """ZIP ichidagi .xls/.xlsx fayllar [(nom, bayt)] va o'tkazib yuborilganlar haqida izohlar. Papkalar, __MACOSX, ~$ vaqtinchalik
+    fayllar va boshqa turdagi fayllar e'tiborsiz; juda katta/ko'p fayl (zip-bomba) rad etiladi."""
+    import io
+    import zipfile
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ChainParseError("ZIP fayl ochilmadi (buzilgan yoki parol bilan himoyalangan)")
+    files, notes, total = [], [], 0
+    for info in zf.infolist():
+        base = info.filename.rsplit("/", 1)[-1]
+        if info.is_dir() or "__MACOSX" in info.filename or base.startswith(("~$", ".")):
+            continue
+        if not base.lower().endswith((".xls", ".xlsx")):
+            notes.append(f"«{base}» — Excel emas, o'tkazib yuborildi")
+            continue
+        if info.file_size > ZIP_MAX_FILE_BYTES:
+            notes.append(f"«{base}» — juda katta ({info.file_size // 1_000_000} MB), o'tkazib yuborildi")
+            continue
+        total += info.file_size
+        if len(files) >= ZIP_MAX_FILES or total > ZIP_MAX_TOTAL_BYTES:
+            raise ChainParseError(f"ZIP juda katta: {ZIP_MAX_FILES} tadan ko'p fayl yoki {ZIP_MAX_TOTAL_BYTES // 1_000_000} MB dan ortiq")
+        try:
+            files.append((base, zf.read(info)))
+        except Exception:
+            notes.append(f"«{base}» — o'qib bo'lmadi, o'tkazib yuborildi")
+    if not files:
+        raise ChainParseError("ZIP ichida .xls / .xlsx fayl topilmadi")
+    return files, notes
+
+
+async def import_many(files: list[tuple[str, bytes]], auto_ship: bool | None = None) -> tuple[list[Result], list[str]]:
+    """Fayllarni ketma-ket qayta ishlaydi. Qaytaradi: (natijalar, o'qib bo'lmagan fayllar haqida izohlar).
+    Bitta fayl xato bersa — qolganlari davom etadi."""
+    results, problems, seen = [], [], set()
+    for name, data in files:
+        try:
+            order = parse(data)
+        except ChainParseError as e:
+            problems.append(f"«{name}» — {e}")
+            continue
+        if order.order_no in seen:
+            problems.append(f"«{name}» — №{order.order_no} zakazi ZIP ichida ikki marta uchradi, ikkinchisi o'tkazib yuborildi")
+            continue
+        seen.add(order.order_no)
+        try:
+            results.append(await import_order(order, auto_ship))
+        except Exception as e:                                   # kutilmagan xato bitta zakazni to'xtatadi, butun ZIPni emas
+            logger.exception("ZIP: %s qayta ishlanmadi", name)
+            results.append(Result(status=ERROR, order_no=order.order_no, store=order.store, error=str(e)))
+    return results, problems
+
+
+# ----------------------------------------------------------------------
 # Telegram matni
 # ----------------------------------------------------------------------
 def _n(x) -> str:
@@ -538,15 +669,21 @@ STATUS_LABEL = {SHIPPED: "✅ otgruzka bo'ldi", ORDERED: "🟡 otgruzka qilinmad
                 NEED_PRODUCTS: "📦 mahsulot topilmadi", ERROR: "❌ xato", DUPLICATE: "♻️ takror"}
 
 
-def format_summary(results: list[Result]) -> str:
-    """«Hammasini qayta urinish» natijasi: nechtasi bo'ldi, qolganlari nega kutmoqda."""
-    if not results:
+def format_summary(results: list[Result], title: str = "🔁 <b>Qayta urinish:</b>", problems: list[str] | None = None) -> str:
+    """«Hammasini qayta urinish» / ZIP natijasi: nechtasi bo'ldi, qolganlari nega kutmoqda."""
+    if not results and not problems:
         return "ℹ️ Qayta urinadigan zakaz yo'q."
     done = [r for r in results if r.status == SHIPPED]
-    left = [r for r in results if r.status != SHIPPED]
-    lines = [f"🔁 <b>Qayta urinish:</b> {len(done)} ta otgruzka bo'ldi, {len(left)} ta kutmoqda"]
+    dup = [r for r in results if r.status == DUPLICATE]
+    left = [r for r in results if r.status not in (SHIPPED, DUPLICATE)]
+    head = f"{title} {len(done)} ta otgruzka bo'ldi, {len(left)} ta kutmoqda"
+    if dup:
+        head += f", {len(dup)} ta avval qayta ishlangan"
+    lines = [head]
     for r in done:
         lines.append(f"  ✅ №{_e(r.order_no)} — {_e(r.store)} → otgruzka №{_e(r.demand)} ({_n(r.total)} so'm)")
+    for r in dup:
+        lines.append(f"  ♻️ №{_e(r.order_no)} — {_e(r.store)}: avval qayta ishlangan")
     for r in left:
         why = r.error or STATUS_LABEL.get(r.status, r.status)
         extra = ""
@@ -555,6 +692,8 @@ def format_summary(results: list[Result]) -> str:
         elif r.missing_products:
             extra = f" ({_e(', '.join(r.missing_products[:3]))})"
         lines.append(f"  ⏳ №{_e(r.order_no)} — {_e(r.store)}: {_e(why)}{extra}")
+    for pr in problems or []:
+        lines.append(f"  ⚠️ {_e(pr)}")
     return "\n".join(lines)
 
 
@@ -563,7 +702,7 @@ def format_status(rows: list[dict]) -> str:
     pending = [r for r in rows if r["status"] in RETRYABLE]
     done = [r for r in rows if r["status"] == SHIPPED]
     out = ["📑 <b>Zanjir zakazlari</b> (Excel)\n",
-           "Excel faylni (.xls / .xlsx) shu chatga yuboring — bot zakazni ochadi va otgruzka qiladi.\n"
+           "Excel faylni (.xls / .xlsx) yoki ko'p faylni bitta ZIP qilib shu chatga yuboring — bot zakazlarni ochadi va otgruzka qiladi.\n"
            "Narx faqat MoySklad'dagi kontragentning narx turidan olinadi."]
     if pending:
         out.append(f"\n⏳ <b>Kutayotganlar ({len(pending)}):</b>")

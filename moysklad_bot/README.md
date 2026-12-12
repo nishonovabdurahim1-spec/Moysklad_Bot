@@ -299,7 +299,11 @@ MoySklad'da kontragent kartochkasiga «Тип цен» ni belgilang va mahsulotl
 botdagi **«🔁 Qayta urinish»** tugmasini bosing (faylni qayta yuborish shart emas). `/zanjir` — kutayotgan va oxirgi zakazlar,
 «Hammasini qayta urinish» tugmasi bilan hammasini birdan ishga tushirish mumkin.
 
-**Limit:** ko'p fayl bir vaqtda kelsa zakazlar navbat bilan ishlanadi; MoySklad 429 (so'rovlar limiti) bersa bot o'zi kutib qayta urinadi.
+**ZIP:** ko'p zakaz faylini bitta ZIP qilib yuborish mumkin (60 tagacha .xls/.xlsx, 50 MB gacha): bot hammasini ketma-ket ishlaydi va oxirida bitta umumiy xabar beradi; buzilgan yoki takror fayl qolganlarini to'xtatmaydi.
+>
+> **Mahsulot topish:** eslab qolingan moslik → shtrixkod → SKU → nom (brend so'zi, masalan «UNIGEL», farqi hisobga olinmaydi: «UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.» = «Птичье молоко Банан 160 гр.»). Nom bo'yicha topilsa shtrixkod eslab qolinadi — keyingi zakazlar (boshqa filiallar ham) darrov topadi. Bir nechta nomzod bo'lsa yoki ta'm/og'irlik farq qilsa — taxmin qilinmaydi.
+>
+> **Limit:** ko'p fayl bir vaqtda kelsa zakazlar navbat bilan ishlanadi; MoySklad 429 (so'rovlar limiti) bersa bot o'zi kutib qayta urinadi.
 >
 > **Himoya:** bir xil zakaz raqami ikki marta ochilmaydi; narxi yo'q, mahsuloti topilmagan yoki kontragenti noaniq zakaz ochilmaydi va sababi aytiladi;
 otgruzka xato bersa zakaz saqlanadi va qayta urinishda takror ochilmaydi. Qoldig'i nol yoki minus mahsulot ham yuboriladi.
