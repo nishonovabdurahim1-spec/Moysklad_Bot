@@ -52,7 +52,7 @@ async def safe_edit(message: Message, text: str, kb=None) -> None:
 def main_menu_kb():
     """Asosiy menyu tugmalari (WEBAPP_URL berilgan bo'lsa — birinchi qatorda Mini App tugmasi)."""
     kb = InlineKeyboardBuilder()
-    layout = [2, 1, 2, 1, 1]
+    layout = [2, 1, 2, 1, 1, 1]
     if WEBAPP_URL:
         kb.button(text="📱 Ilovani ochish", web_app=WebAppInfo(url=WEBAPP_URL))
         layout.insert(0, 1)
@@ -63,6 +63,7 @@ def main_menu_kb():
     kb.button(text="🔎 Mahsulot qidirish", callback_data="menu:search")
     kb.button(text="⚙️ Tashkilot / ombor", callback_data="menu:setup")
     kb.button(text="💳 Qarz yopish", callback_data="menu:qarz")
+    kb.button(text="📑 Zanjir zakazlari", callback_data="chain:menu")
     kb.adjust(*layout)
     return kb.as_markup()
 

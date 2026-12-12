@@ -1,5 +1,6 @@
 """handlers paketi — barcha routerlarni bitta ro'yxatda yig'adi."""
 from .ai_test import router as ai_test_router
+from .chain import router as chain_router
 from .balans import router as balans_router
 from .manual import router as manual_router
 from .chooser import router as select_router
@@ -13,4 +14,4 @@ from .zakaz import router as zakaz_router
 
 # Tartib muhim: zakaz_router (umumiy matn/rasm ushlovchi) eng oxirida bo'lsin,
 # aks holda u boshqa buyruqlar va FSM holatlarini "yutib" yuborishi mumkin.
-all_routers = [start_router, setup_router, select_router, manual_router, ship_router, balans_router, ai_test_router, viloyat_router, qarz_router, quti_router, zakaz_router]
+all_routers = [start_router, setup_router, select_router, manual_router, ship_router, balans_router, ai_test_router, viloyat_router, qarz_router, quti_router, chain_router, zakaz_router]

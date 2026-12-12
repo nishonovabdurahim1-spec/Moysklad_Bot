@@ -22,7 +22,7 @@ sizda — bot tasdiqsiz hech narsa yaratmaydi.
 - 💳 **/qarz** — kontragent qarzdorligini bot orqali yopish: so'nggi 1/3/6/12 oy, hammasi, tanlab yoki summa bo'yicha; bitta to'lov hujjati (naqd «приходный ордер» yoki bank «входящий платёж») bir nechta nakladnoyni yopadi (`debts.py`, `handlers/qarz.py`). `DEBT_LIVE=0` — sinov rejimi.
 - ⏰ **Muddati o'tgan qarzdorlar:** har hafta (`DEBT_REMIND`, standart «mon 09:00» Toshkent) adminlarga ro'yxat + «💳 yopish» tugmalari; istalgan payt `/qarzlar`. Muddat: `DEBT_OVERDUE_DAYS` (30 kun).
 - 📦 **`/quti Фанта 1.5 = 12`** — «1 quti = nechta dona» ni o'rgatish; izohdagi «3 quti fanta» shunda avtomatik qo'shiladi (tovar o'zi quti hisobida yoki MoySklad'da «упаковки» bor bo'lsa — o'rgatish shart emas).
-- 📝 **Zakaz izohi** otgruzkada AI bilan tahlil qilinadi: aniq topilgan mahsulotlar nakladnoyga avtomatik qo'shiladi, noaniqlari adminga «tekshiring» deb aytiladi (`comment_ai.py`). O'chirish: `COMMENT_ITEMS=0`.
+- 📝 **Zakaz izohi** otgruzkada AI bilan tahlil qilinadi: aniq topilgan mahsulotlar nakladnoyga avtomatik qo'shiladi, noaniqlari adminga «tekshiring» deb aytiladi (`comment_ai.py`). Skladda qoldig'i yetmasa (minus): `COMMENT_MINUS=allow` (standart) — baribir qo'shadi va ogohlantiradi, `skip` — qo'shmaydi. MoySklad izohdan qo'shilgan mahsulotni rad etsa, asosiy otgruzka izohsiz saqlanadi. Mini App «💬 Izoh tekshiruvi»da har qator uchun skladdagi qoldiq va minus ogohlantirishi ko'rinadi. O'chirish: `COMMENT_ITEMS=0`.
 - 🔐 Faqat adminlar uchun (xabar va tugmalar ham)
 - 🛡 Tasdiqlash tugmasini ikki marta bossangiz ham hujjat bitta yaratiladi
 
@@ -43,12 +43,16 @@ moysklad_bot/
 ├── autoship.py         # avto-otgruzka: «Собран» buyurtma -> otgruzka («Точка»)
 ├── appdata.py          # zakazlar: ro'yxat, tafsilot, holat, izoh, kunlik xulosa
 ├── customers.py        # mijozlar statistikasi: hafta / oy / yil bo'yicha buyurtmalar soni
+├── chain_orders.py     # zanjir (Excel) zakazlari: o'qish → kontragent → zakaz → otgruzka
+├── debt_report.py      # muddati o'tgan qarzdorlar (haftalik eslatma, /qarzlar)
 ├── handlers/
 │   ├── common.py       # admin filtri, klaviaturalar, matn formatlash
 │   ├── start.py        # /start, /help, menyu
 │   ├── setup.py        # /setup — standart tashkilot/ombor
 │   ├── select.py       # tashkilot / ombor / to'lov turini tanlash
 │   ├── manual.py       # qo'lda hujjat, /search, /stock
+│   ├── chain.py        # Excel zakaz fayli, /zanjir, «🔁 Qayta urinish»
+│   ├── quti.py         # /quti — «1 quti = nechta dona»
 │   ├── ship_cb.py      # avto-otgruzka: ✅/❌ tugmalari, /webhook buyruqlari
 │   └── zakaz.py        # AVTOMATIK buyurtma oqimi + tasdiqlash
 ├── webapp/             # Mini App
@@ -198,6 +202,32 @@ raqamlari, oxirgi 8 hafta va 12 oy grafigi, oxirgi buyurtmalar. «Отменен
 Hisob 5 daqiqa keshda turadi (↻ tugmasi yangilaydi). Vaqt MoySklad vaqti (Moskva, UTC+3) bo'yicha.
 Juda ko'p buyurtma bo'lsa (20 000 dan oshsa) oxirgisi bo'yicha hisoblanadi va ilova buni aytib turadi.
 
+### 🎓 Izoh lug'ati (tochka izohini botga o'rgatish)
+
+Tochkadagilar bir mahsulotni har xil yozadi («gorila», «горилла 1 блок»). Admin buni bir marta o'rgatadi:
+
+1. Mini App → **Zakaz** → **💬 Izoh tekshiruvi** → izohni yozing → **Tekshirish**.
+2. ❌/❓ chiqqan qatorda **🎓 O'rgatish** → MoySklad'dan mahsulotni qidirib tanlang (bir nechtasini ham mumkin) →
+   **«1 blok/quti = necha dona»** ni yozing (oddiy mahsulot uchun 1) → **Eslab qol**.
+3. Shu so'z keyingi zakazlarda avto-otgruzkaga **aynan shu mahsulot** sifatida qo'shiladi. Ro'yxat: **📚 Lug'at** (o'chirish ham shu yerda).
+
+Qoidalar: moslash faqat aniq (katta-kichik harf, kirill/lotin farqsiz; 1 harflik xatoga ruxsat); «nechta dona» faqat izohda
+blok/quti/коробка/пачка yozilganda ko'paytiriladi (`gorila 2 блок` → 24, `gorila 24 шт` → 24); AI ishlamasa ham lug'at ishlaydi;
+lug'atda yo'q va aniq topilmagan narsa taxmin qilinmaydi — otgruzka izohida «o'zingiz qo'shing» deb yoziladi.
+Admin izohga «=», «->», «aslida» bilan tuzatish yozsa (`gorila 1 блок = Горилла 12 шт`), AI faqat tuzatilgan variantni oladi.
+API (faqat admin): `GET/POST/DELETE /api/comment-aliases`.
+
+### 📦 Qoldiq jadvali va qorong'i mavzu
+
+**Qoldiq → Ko'rish**: qidiruvsiz ham barcha mahsulotlar jadvalda, har ombor alohida ustunda (`G.life | Цех | Serg. | Jami`).
+0 — qizil, kam — sariq. Qatorni bossangiz ochiladi: ombor bo'yicha chiziqlar, Rezerv/Mavjud, **Sanash** va **Ko'chirish** tugmalari
+(eng ko'p qoldiqli ombor va shu mahsulot bilan tayyor ochiladi). Filtrlar: **Hammasi / Tugagan** (jami ≤ 0) / **Kam qolgan** (jami ≤ `STOCK_LOW_TOTAL`).
+Ma'lumot MoySklad'dan olinib 60 soniya eslab qolinadi; hujjat, sanash, ko'chirish, otgruzkadan keyin darrov yangilanadi.
+Sozlamalar (Render → Environment, ixtiyoriy): `STORE_SHORT_NAMES` (`green life=G.life;новый цех=Цех;сергили=Serg.`),
+`STOCK_LOW_CELL` (10 — bitta omborda shundan kam bo'lsa sariq), `STOCK_LOW_TOTAL` (20). API: `GET /api/stock-table?q=&filter=all|out|low` (faqat admin).
+
+**☀/🌙 tugmasi** (tepada o'ngda) yorug' va qorong'i mavzuni almashtiradi; tanlov telefonda eslab qolinadi (birinchi marta — Telegram mavzusi bo'yicha).
+
 ### 🎨 Ranglar (Smart Diller binafsha + apelsin)
 Standart mavzu: chuqur indigo + och lavanda + apelsin tugmalar + binafsha statistika. Sarlavhadagi **🎨** tugmasi
 **Apelsin** mavzusiga almashtiradi (tanlov telefonda saqlanadi). Ranglar `webapp/static/index.html` boshidagi
@@ -255,3 +285,23 @@ Ilovani haqiqiy brauzerda sinash (ixtiyoriy): `pip install playwright && playwri
 - Tahrirlash rejimi (miqdor/mahsulotni tugma orqali o'zgartirish)
 - Hujjatlarni avtomatik «provesti» qilish
 - Rasm sifatida yuborilgan hujjat (file) larni ham tahlil qilish
+
+## 📑 Zanjir (Excel) zakazlari
+
+Zanjir do'konlaridan (masalan «Теген») keladigan Excel zakazni (`.xls` / `.xlsx`) botga shunchaki yuborasiz — qolganini bot qiladi.
+
+**Oqim:** fayl o'qiladi → do'kon bo'yicha MoySklad kontragenti topiladi (yo'q bo'lsa «Компания + Название магазина» nomi bilan **yaratiladi**) →
+mahsulotlar shtrixkod bo'yicha topiladi → narx **faqat MoySklad'dagi kontragentning narx turidan** olinadi (fayldagi «Цена закупки» hisobga olinmaydi) →
+zakaz pokupatelya ochiladi → mavjud avto-otgruzka mantig'i otgruzka yaratadi (tashkilot qoidasi, Green life ombori, «Точка» holati, «Тип оплаты»).
+
+**Narx sozlash tartibi:** yangi do'kon birinchi marta kelganda bot kontragentni yaratadi, lekin zakazni OCHMAYDI.
+MoySklad'da kontragent kartochkasiga «Тип цен» ni belgilang va mahsulotlarda shu narx turi bo'yicha narx qo'ying →
+botdagi **«🔁 Qayta urinish»** tugmasini bosing (faylni qayta yuborish shart emas). `/zanjir` — kutayotgan va oxirgi zakazlar,
+«Hammasini qayta urinish» tugmasi bilan hammasini birdan ishga tushirish mumkin.
+
+**Himoya:** bir xil zakaz raqami ikki marta ochilmaydi; narxi yo'q, mahsuloti topilmagan yoki kontragenti noaniq zakaz ochilmaydi va sababi aytiladi;
+otgruzka xato bersa zakaz saqlanadi va qayta urinishda takror ochilmaydi. Qoldig'i nol yoki minus mahsulot ham yuboriladi.
+
+**Sozlama:** `CHAIN_AUTO_SHIP=0` — faqat zakaz ochiladi, otgruzka qo'lda (standart `1`).
+Kod: `chain_orders.py` (mantiq), `handlers/chain.py` (Telegram), testlar: `tests/test_chain_orders.py`.
+Eski `.xls` uchun `xlrd`, `.xlsx` uchun `openpyxl` kerak (`requirements.txt` da bor).

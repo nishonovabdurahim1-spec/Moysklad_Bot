@@ -200,3 +200,16 @@ DEBT_LIVE = os.getenv("DEBT_LIVE", "1").strip().lower() in ("1", "true", "yes")
 DEBT_REMIND = os.getenv("DEBT_REMIND", "mon 09:00").strip().lower()
 DEBT_OVERDUE_DAYS = int(os.getenv("DEBT_OVERDUE_DAYS", "30"))
 DEBT_LOOKBACK_DAYS = int(os.getenv("DEBT_LOOKBACK_DAYS", "730"))     # eslatma uchun nakladnoylar necha kun orqaga qarab tekshiriladi
+
+# --- Qoldiq jadvali (Mini App → Qoldiq → Ko'rish) ---
+# Ustun sarlavhalari: «ombor nomi=qisqa nom;...» (nomning bir qismi yetarli, katta-kichik harf farqsiz). Aks holda nom qisqartiriladi.
+STORE_SHORT_NAMES = os.getenv("STORE_SHORT_NAMES", "green life=G.life;новый цех=Цех;сергили=Serg.").strip()
+STOCK_LOW_CELL = float(os.getenv("STOCK_LOW_CELL", "10") or 10)      # bitta omborda shundan kam qolsa — sariq
+STOCK_LOW_TOTAL = float(os.getenv("STOCK_LOW_TOTAL", "20") or 20)    # jami shundan kam qolsa — «Kam qolgan» filtri
+
+# Zanjir (masalan «Теген») Excel zakazlari: fayl yuborilsa zakaz ochiladi va avtomatik otgruzka qilinadi.
+# CHAIN_AUTO_SHIP=0 — faqat zakaz (zakaz pokupatelya) ochiladi, otgruzka qo'lda.
+CHAIN_AUTO_SHIP = os.getenv("CHAIN_AUTO_SHIP", "1").strip().lower() not in ("0", "false", "no", "off", "")
+
+# Izohdan qo'shiladigan mahsulot skladda yetmasa (minus qoldiq): allow = baribir qo'shadi va ogohlantiradi, skip = qo'shmaydi
+COMMENT_MINUS = os.getenv("COMMENT_MINUS", "allow").strip().lower()

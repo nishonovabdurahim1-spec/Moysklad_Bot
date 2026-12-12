@@ -73,11 +73,50 @@ async def match_line(item: dict) -> dict:
     return {**item, "status": status, "matches": top}
 
 
-async def preview(text: str) -> list[dict]:
+async def learned_line(item: dict, entry: dict) -> dict:
+    """Lug'atdan topilgan qator: bot nimani qo'shishini aniq ko'rsatadi (admin o'rgatgan so'z)."""
+    import comment_alias
+    found, missing = await comment_alias.products_of(entry)
+    base = {**item, "learned": True, "alias": entry["phrase"], "per": entry.get("per") or 1}
+    if missing:
+        return {**base, "status": "bad", "matches": [{"id": "", "name": n, "uom": "", "score": 1.0} for n in found],
+                "error": f"Lug'atdagi «{'», «'.join(missing)}» MoySklad'da topilmadi — lug'atni yangilang"}
+    fq = comment_alias.final_qty(entry, item["qty"], item.get("unit"))
+    return {**base, "status": "ok", "final_qty": fq,
+            "matches": [{"id": f["id"], "name": f["name"], "uom": f["uom"], "score": 1.0} for f in found]}
+
+
+async def _with_stock(d: dict, store_id: str | None) -> dict:
+    """Aniq topilgan qatorga skladdagi qoldiq va «minusga ketadimi» belgisini qo'shadi (otgruzkadagi COMMENT_MINUS qoidasi bilan bir xil)."""
+    d = {**d, "stock": None, "minus": False}
+    top = d.get("matches") or []
+    if not store_id or d.get("status") != "ok" or len(top) != 1 or not top[0].get("id"):
+        return d
+    try:
+        import comment_ai
+        stock = await comment_ai._stock(top[0]["id"], store_id)
+    except Exception:
+        return d
+    need = d.get("final_qty") or (d.get("qty") if (d.get("unit") or "") not in ("quti", "box", "блок", "коробка") else None)
+    d["stock"] = stock
+    d["minus"] = stock is not None and need is not None and stock < float(need)
+    return d
+
+
+async def preview(text: str, store_id: str | None = None) -> list[dict]:
     import asyncio
+
+    import comment_alias
+    import database
+    dictionary = database.comment_aliases_all()
     sem = asyncio.Semaphore(4)
 
     async def one(it):
         async with sem:
-            return await match_line(it) if it["qty"] else {**it, "status": "noqty", "matches": []}
+            entry = comment_alias.lookup(it["name"], dictionary)
+            if entry and it["qty"]:
+                return await _with_stock(await learned_line(it, entry), store_id)
+            if entry:                                       # so'z o'rgatilgan, lekin miqdor yo'q
+                return {**it, "status": "noqty", "matches": [], "learned": True, "alias": entry["phrase"]}
+            return await _with_stock(await match_line(it), store_id) if it["qty"] else {**it, "status": "noqty", "matches": []}
     return await asyncio.gather(*(one(i) for i in parse_comment(text)))

@@ -1,0 +1,537 @@
+"""chain_orders.py — zanjir (masalan «Теген») do'konlaridan keladigan Excel zakazlarni avtomatik rasmiylashtirish.
+
+Oqim (admin chatga .xls/.xlsx yuboradi):
+  1. fayl o'qiladi (parse): zakaz raqami, do'kon, yetkazish sanasi, mahsulotlar (shtrixkod, soni);
+  2. do'kon -> MoySklad kontragenti topiladi, yo'q bo'lsa YARATILADI («Компания + Название магазина»);
+  3. NARXLAR faqat MoySklad'dagi kontragentning narx turidan olinadi (faylning «Цена закупки» ustuni e'tiborga olinmaydi).
+     Kontragent yangi bo'lsa yoki narx turi/narxlar yo'q bo'lsa — zakaz OCHILMAYDI, nima yetishmasligi aytiladi;
+     admin narxlarni sozlagach «🔁 Qayta urinish» bosadi (faylni qayta yuborish shart emas);
+  4. zakaz pokupatelya (customerorder) ochiladi, so'ng mavjud avto-otgruzka mantig'i (autoship) otgruzka yaratadi
+     (tashkilot qoidasi, Green life ombori, «Точка» holati, «Тип оплаты» — hammasi avvalgidek).
+
+Bu modul aiogram'ga bog'liq emas (testlash oson); Telegram qismi handlers/chain.py da.
+"""
+import asyncio
+import html
+import io
+import json
+import logging
+import re
+from dataclasses import asdict, dataclass, field
+
+import autoship
+import config
+import database
+import moysklad_api as api
+
+logger = logging.getLogger(__name__)
+
+XLS_MAGIC = b"\xd0\xcf\x11\xe0"
+XLSX_MAGIC = b"PK"
+
+# Holatlar (database.chain_orders.status)
+SHIPPED, ORDERED, NEED_PRICES, NEED_PRODUCTS, ERROR, DUPLICATE = (
+    "shipped", "ordered", "need_prices", "need_products", "error", "duplicate")
+RETRYABLE = (NEED_PRICES, NEED_PRODUCTS, ORDERED, ERROR)
+
+
+class ChainParseError(Exception):
+    """Fayl zanjir zakazi formatida emas yoki o'qib bo'lmadi."""
+
+
+class ChainError(Exception):
+    """Zakazni rasmiylashtirib bo'lmaydi (masalan, bir nechta mos kontragent)."""
+
+
+@dataclass
+class ChainItem:
+    sku: str
+    name: str
+    unit: str
+    qty: float
+    file_price: float
+    barcode: str
+
+
+@dataclass
+class ChainOrder:
+    order_no: str
+    order_date: str = ""
+    supplier: str = ""
+    delivery_date: str = ""
+    company: str = ""
+    store: str = ""
+    address: str = ""
+    manager: str = ""
+    note: str = ""
+    items: list[ChainItem] = field(default_factory=list)
+
+
+@dataclass
+class Result:
+    status: str
+    order_no: str
+    store: str = ""
+    counterparty: str = ""
+    created_cp: bool = False
+    price_type: str = ""
+    ms_order: str = ""
+    demand: str = ""
+    total: float = 0.0
+    lines: list[dict] = field(default_factory=list)          # {name, qty, price, sum}
+    missing_products: list[str] = field(default_factory=list)
+    missing_prices: list[str] = field(default_factory=list)
+    error: str = ""
+    notes: list[str] = field(default_factory=list)
+
+
+# ----------------------------------------------------------------------
+# Excel o'qish
+# ----------------------------------------------------------------------
+def read_rows(data: bytes) -> list[list]:
+    """Birinchi varaq qatorlari. .xlsx — openpyxl, eski .xls — xlrd (requirements.txt da)."""
+    if data[:2] == XLSX_MAGIC:
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+        return [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
+    if data[:4] == XLS_MAGIC:
+        try:
+            import xlrd
+        except ImportError as e:                       # pragma: no cover - requirements.txt da bor
+            raise ChainParseError("Eski .xls o'qish uchun 'xlrd' kutubxonasi kerak (pip install xlrd).") from e
+        try:
+            sheet = xlrd.open_workbook(file_contents=data).sheet_by_index(0)
+        except Exception as e:
+            raise ChainParseError(f"Excel faylni ochib bo'lmadi: {e}") from e
+        return [sheet.row_values(i) for i in range(sheet.nrows)]
+    raise ChainParseError("Bu Excel (.xls / .xlsx) fayl emas.")
+
+
+def _s(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def _num(v) -> float | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(str(v).replace(" ", "").replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _qty(x: float) -> float | int:
+    return int(x) if float(x).is_integer() else x
+
+
+def _date(v: str) -> str:
+    m = re.search(r"(\d{4})[.\-/](\d{2})[.\-/](\d{2})", v or "")
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else ""
+
+
+_META = {"поставщик": "supplier", "дата поставки": "delivery", "компания": "company",
+         "название магазина": "store", "адрес склада": "address", "менеджер": "manager", "примечание": "note"}
+
+
+def parse(data: bytes) -> ChainOrder:
+    """Zanjir Excel zakazini o'qiydi. Format: sarlavha «Заказ № … от …», kalit-qiymat qatorlari, so'ng jadval
+    (#, SKU, Название SKU, Ед.измерения, Количество, Цена закупки, Сумма, Штрихкод)."""
+    rows = read_rows(data)
+    order_no = order_date = ""
+    meta: dict[str, str] = {}
+    cols: dict[str, int] = {}
+    items: list[ChainItem] = []
+    for i, raw in enumerate(rows):
+        cells = [_s(c) for c in raw]
+        filled = [c for c in cells if c]
+        if not filled:
+            continue
+        low = [c.lower() for c in cells]
+        if not cols:
+            if "sku" in low and any("количество" in c for c in low):
+                for j, c in enumerate(low):
+                    if c == "sku":
+                        cols["sku"] = j
+                    elif "название" in c:
+                        cols["name"] = j
+                    elif c.startswith("ед"):
+                        cols["unit"] = j
+                    elif "количество" in c:
+                        cols["qty"] = j
+                    elif "цена" in c:
+                        cols["price"] = j
+                    elif "штрих" in c:
+                        cols["barcode"] = j
+                if "qty" not in cols or ("name" not in cols and "sku" not in cols):
+                    raise ChainParseError("Jadval sarlavhasi to'liq emas (SKU / Название / Количество kerak).")
+                continue
+            m = re.search(r"заказ\s*№\s*(\d+)", " ".join(filled), re.I)
+            if m:
+                order_no = m.group(1)
+                order_date = _date(" ".join(filled))
+                continue
+            key = filled[0].lower()
+            if key in _META and len(filled) > 1:
+                meta[_META[key]] = filled[1]
+            continue
+        # jadval qatorlari
+        def cell(name: str) -> str:
+            j = cols.get(name)
+            return cells[j] if j is not None and j < len(cells) else ""
+        name, sku = cell("name"), cell("sku")
+        if not name and not sku:
+            continue                                   # «Итого» qatori
+        qty = _num(raw[cols["qty"]] if cols["qty"] < len(raw) else None)
+        if qty is None or qty <= 0:
+            raise ChainParseError(f"{i + 1}-qator: «{name or sku}» miqdori noto'g'ri.")
+        bc = cell("barcode")
+        items.append(ChainItem(sku=sku, name=name or sku, unit=cell("unit") or "шт", qty=_qty(qty),
+                               file_price=_num(raw[cols["price"]]) or 0 if "price" in cols and cols["price"] < len(raw) else 0,
+                               barcode=bc))
+    if not order_no:
+        raise ChainParseError("Zakaz raqami topilmadi (sarlavha «Заказ № …» bo'lishi kerak).")
+    if not meta.get("store"):
+        raise ChainParseError("«Название магазина» topilmadi.")
+    if not items:
+        raise ChainParseError("Zakazda mahsulot qatorlari yo'q.")
+    return ChainOrder(order_no=order_no, order_date=order_date, supplier=meta.get("supplier", ""),
+                      delivery_date=_date(meta.get("delivery", "")), company=meta.get("company", ""),
+                      store=meta["store"], address=meta.get("address", ""), manager=meta.get("manager", ""),
+                      note=meta.get("note", ""), items=items)
+
+
+def order_from_payload(payload: str) -> ChainOrder:
+    d = json.loads(payload)
+    d["items"] = [ChainItem(**it) for it in d.get("items", [])]
+    return ChainOrder(**d)
+
+
+# ----------------------------------------------------------------------
+# Nomlar va moslashtirish
+# ----------------------------------------------------------------------
+def norm(s: str | None) -> str:
+    return re.sub(r"[^\w]+", " ", (s or "").lower().replace("ё", "е")).strip()
+
+
+def store_key(company: str, store: str) -> str:
+    return f"{norm(company)}|{norm(store)}"
+
+
+def counterparty_name(order: ChainOrder) -> str:
+    return f"{order.company} {order.store}".strip()
+
+
+_locks: dict[str, asyncio.Lock] = {}
+_prod_cache: dict[str, dict] = {}
+
+
+def clear_cache() -> None:
+    _prod_cache.clear()
+    _locks.clear()
+
+
+def _lock(key: str) -> asyncio.Lock:
+    return _locks.setdefault(key, asyncio.Lock())
+
+
+async def resolve_counterparty(order: ChainOrder) -> dict:
+    """{id, name, created, price_type}. Tartib: eslab qolingan moslik -> MoySklad qidiruvi -> yangi yaratish."""
+    key = store_key(order.company, order.store)
+    saved = database.chain_store_get(key)
+    if saved:
+        try:
+            row = await api._request("GET", f"/entity/counterparty/{saved['agent_id']}")
+            return {"id": saved["agent_id"], "name": row.get("name") or saved["agent_name"], "created": False,
+                    "price_type": (row.get("priceType") or {}).get("name") or ""}
+        except api.MoySkladNotFound:
+            logger.info("Kontragent %s o'chirilgan, qayta qidiriladi", saved["agent_id"])
+    store_n, company_n = norm(order.store), norm(order.company)
+    rows = await api.search_counterparty(order.store, limit=20)
+    pat = re.compile(rf"(^| ){re.escape(store_n)}( |$)")
+    cands = [r for r in rows if store_n and pat.search(norm(r.get("name")))]
+    pref = [r for r in cands if company_n and company_n in norm(r.get("name"))]
+    pick_from = pref or cands
+    if len(pick_from) > 1:
+        names = ", ".join(r.get("name", "?") for r in pick_from[:5])
+        raise ChainError(f"«{order.store}» uchun bir nechta kontragent topildi: {names}. "
+                         f"Keraklisining nomini o'zgartiring yoki ortiqchasini o'chiring.")
+    if pick_from:
+        row = pick_from[0]
+        agent_id = api.entity_id(row)
+        full = await api._request("GET", f"/entity/counterparty/{agent_id}")
+        database.chain_store_set(key, agent_id, row.get("name", ""))
+        return {"id": agent_id, "name": row.get("name", ""), "created": False,
+                "price_type": (full.get("priceType") or {}).get("name") or ""}
+    created = await api.create_counterparty(counterparty_name(order))
+    agent_id = api.entity_id(created)
+    database.chain_store_set(key, agent_id, created.get("name") or counterparty_name(order))
+    logger.info("Zanjir kontragenti yaratildi: %s", counterparty_name(order))
+    return {"id": agent_id, "name": created.get("name") or counterparty_name(order), "created": True, "price_type": ""}
+
+
+def _barcode_match(rows: list[dict], bc: str) -> dict | None:
+    for r in rows:
+        for b in r.get("barcodes") or []:
+            if bc in {str(v) for v in b.values()}:
+                return r
+    return None
+
+
+async def resolve_product(item: ChainItem) -> dict | None:
+    """MoySklad mahsuloti: avval shtrixkod, so'ng SKU (kod/artikul), so'ng aniq nom. Topilmasa None."""
+    ck = item.barcode or item.sku or norm(item.name)
+    if ck in _prod_cache:
+        return _prod_cache[ck]
+    row = None
+    if item.barcode:
+        rows = await api.search_products(item.barcode, limit=5)
+        row = _barcode_match(rows, item.barcode) or (rows[0] if len(rows) == 1 else None)
+    sku = item.sku.strip("_ ")
+    if row is None and sku:
+        rows = await api.search_products(sku, limit=5)
+        row = next((r for r in rows if sku in (str(r.get("code") or ""), str(r.get("article") or ""))), None)
+    if row is None:
+        nm = item.name.strip("_ ")
+        rows = await api.search_products(nm, limit=5)
+        row = next((r for r in rows if norm(r.get("name")) == norm(nm)), None)
+    if row is not None:
+        _prod_cache[ck] = row
+    return row
+
+
+def _id_of(meta_href: str) -> str:
+    return meta_href.rstrip("/").rsplit("/", 1)[-1].split("?")[0]
+
+
+# ----------------------------------------------------------------------
+# Asosiy oqim
+# ----------------------------------------------------------------------
+def _save(order: ChainOrder, key: str, res: Result, ms_order_id: str = "") -> None:
+    fields = dict(store_key=key, store_name=order.store, status=res.status, ms_order_name=res.ms_order or None,
+                  demand_name=res.demand or None, total=res.total,
+                  payload=json.dumps(asdict(order), ensure_ascii=False),
+                  note=(res.error or "; ".join(res.notes))[:500] or None)
+    if ms_order_id:
+        fields["ms_order_id"] = ms_order_id
+    database.chain_order_save(order.order_no, **fields)
+
+
+async def import_order(order: ChainOrder, auto_ship: bool | None = None) -> Result:
+    """Zakazni rasmiylashtiradi. Hech qachon dublikat zakaz ochmaydi (zakaz raqami bo'yicha)."""
+    auto_ship = config.CHAIN_AUTO_SHIP if auto_ship is None else auto_ship
+    key = store_key(order.company, order.store)
+    res = Result(status=ERROR, order_no=order.order_no, store=order.store)
+    async with _lock(key):
+        prev = database.chain_order_get(order.order_no)
+        if prev and prev["status"] == SHIPPED:
+            res.status, res.demand, res.ms_order = DUPLICATE, prev.get("demand_name") or "", prev.get("ms_order_name") or ""
+            res.total = prev.get("total") or 0
+            return res
+        ms_order_id = (prev or {}).get("ms_order_id") or ""
+        try:
+            cp = await resolve_counterparty(order)
+            res.counterparty, res.created_cp, res.price_type = cp["name"], cp["created"], cp["price_type"]
+            if not ms_order_id:
+                if cp["created"]:
+                    res.status = NEED_PRICES
+                    res.error = "yangi kontragent yaratildi — narx turini sozlang"
+                    return res
+                if not cp["price_type"]:
+                    res.status = NEED_PRICES
+                    res.error = "kontragentga narx turi (Тип цен) belgilanmagan"
+                    return res
+                priced = await _price_items(order, cp["price_type"], res)
+                if priced is None:
+                    return res
+                ms_order_id = await _create_order(order, cp, priced, res)
+            else:                                       # zakaz avval ochilgan (otgruzka chiqmagan) — faqat otgruzka
+                res.ms_order = (prev or {}).get("ms_order_name") or ""
+                res.total = (prev or {}).get("total") or 0
+            await _ship(order, ms_order_id, res, auto_ship)
+        except (ChainError, autoship.ShippingError, api.MoySkladError) as e:
+            res.status = ORDERED if ms_order_id else ERROR
+            res.error = str(e)
+            logger.warning("Zanjir zakazi %s: %s", order.order_no, e)
+        except Exception as e:                          # kutilmagan — baribir holatni saqlaymiz
+            res.status = ORDERED if ms_order_id else ERROR
+            res.error = f"Kutilmagan xato: {e}"
+            logger.exception("Zanjir zakazi %s", order.order_no)
+        finally:
+            _save(order, key, res, ms_order_id)
+    return res
+
+
+async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[dict] | None:
+    """Mahsulotlar va kontragent narx turi bo'yicha narxlar. Muammo bo'lsa res to'ldirilib None qaytadi."""
+    priced, no_prod, no_price = [], [], []
+    for it in order.items:
+        prod = await resolve_product(it)
+        if prod is None:
+            no_prod.append(f"{it.name.strip('_ ')} ({it.barcode or it.sku})")
+            continue
+        price = api.price_for_type(prod, price_type)
+        label = prod.get("name") or it.name
+        if price is None or price <= 0:
+            no_price.append(label)
+            continue
+        priced.append({"product_id": api.entity_id(prod), "quantity": it.qty, "price": price,
+                       "name": label, "qty": it.qty})
+    if no_prod:
+        res.status, res.missing_products = NEED_PRODUCTS, no_prod
+        res.error = "MoySklad'da topilmagan mahsulotlar bor"
+        return None
+    if no_price:
+        res.status, res.missing_prices = NEED_PRICES, no_price
+        res.error = f"«{price_type}» narx turi bo'yicha narx yo'q"
+        return None
+    res.lines = [{"name": p["name"], "qty": p["qty"], "price": p["price"], "sum": p["qty"] * p["price"]} for p in priced]
+    res.total = sum(x["sum"] for x in res.lines)
+    return priced
+
+
+async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Result) -> str:
+    org = await autoship.get_org("airport" if autoship.is_airport(cp["name"]) else "other")
+    store = await autoship.get_store()
+    desc = f"Excel zakaz №{order.order_no} ({counterparty_name(order)})"
+    if order.delivery_date:
+        desc += f". Yetkazish: {order.delivery_date}"
+    if order.manager:
+        desc += f". Menejer: {order.manager}"
+    if order.note:
+        desc += f". Izoh: {order.note}"
+    extra = {"deliveryPlannedMoment": f"{order.delivery_date} 12:00:00"} if order.delivery_date else None
+    doc = await api.create_document("customerorder", _id_of(org["meta"]["href"]), _id_of(store["meta"]["href"]),
+                                    [{k: p[k] for k in ("product_id", "quantity", "price")} for p in priced],
+                                    agent_id=cp["id"], description=desc, extra=extra)
+    order_id = doc.get("id") or api.entity_id(doc)
+    database.announce_claim(order_id)           # «Yangi zakaz» xabari qaytarilmasin: natijani o'zimiz yozamiz
+    res.ms_order = doc.get("name", "")
+    res.status = ORDERED
+    return order_id
+
+
+async def _ship(order: ChainOrder, ms_order_id: str, res: Result, auto_ship: bool) -> None:
+    if not auto_ship:
+        res.status = ORDERED
+        res.notes.append("avto-otgruzka o'chirilgan (CHAIN_AUTO_SHIP=0)")
+        return
+    demand = await autoship.auto_ship_one(ms_order_id)
+    if demand is None:
+        res.status = ORDERED
+        res.notes.append("otgruzka boshqa jarayon tomonidan band qilingan yoki o'tkazib yuborilgan")
+        return
+    res.demand = demand.get("name", "?")
+    res.status = SHIPPED
+
+
+async def retry(order_no: str, auto_ship: bool | None = None) -> Result | None:
+    """Saqlangan zakazni qayta rasmiylashtiradi (narxlar sozlangach). Zakaz topilmasa None."""
+    row = database.chain_order_get(order_no)
+    if not row or not row.get("payload"):
+        return None
+    return await import_order(order_from_payload(row["payload"]), auto_ship)
+
+
+async def retry_all(auto_ship: bool | None = None) -> list[Result]:
+    out = []
+    for row in database.chain_orders_list(RETRYABLE, limit=100):
+        res = await retry(row["order_no"], auto_ship)
+        if res:
+            out.append(res)
+    return out
+
+
+# ----------------------------------------------------------------------
+# Telegram matni
+# ----------------------------------------------------------------------
+def _n(x) -> str:
+    x = float(x or 0)
+    return f"{int(x):,}".replace(",", " ") if x.is_integer() else f"{x:,.2f}".replace(",", " ")
+
+
+def _e(x) -> str:
+    return html.escape(str(x or ""))
+
+
+def format_result(r: Result) -> str:
+    head = f"📑 <b>Zakaz №{_e(r.order_no)}</b> — {_e(r.store)}"
+    if r.counterparty:
+        head += f"\n👤 Kontragent: <b>{_e(r.counterparty)}</b>"
+    if r.status == DUPLICATE:
+        return (f"{head}\n\n♻️ Bu zakaz avval qayta ishlangan"
+                + (f": MoySklad zakaz №{_e(r.ms_order)}" if r.ms_order else "")
+                + (f", otgruzka №{_e(r.demand)}" if r.demand else "") + ". Qayta ochilmadi.")
+    if r.status == SHIPPED:
+        body = "\n".join(f"  • {_e(x['name'])} — {_n(x['qty'])} × {_n(x['price'])}" for x in r.lines)
+        return (f"{head}\n\n✅ <b>Zakaz №{_e(r.ms_order)} ochildi va otgruzka №{_e(r.demand)} yaratildi</b>\n"
+                + (f"{body}\n" if body else "") + f"💰 Jami: <b>{_n(r.total)} so'm</b>")
+    if r.status == ORDERED:
+        return (f"{head}\n\n🟡 Zakaz №{_e(r.ms_order)} ochildi, lekin <b>otgruzka yaratilmadi</b>"
+                + (f":\n⚠️ {_e(r.error)}" if r.error else ".")
+                + (f"\nℹ️ {_e('; '.join(r.notes))}" if r.notes else "")
+                + "\n\nMuammoni tuzatgach «🔁 Qayta urinish» ni bosing (zakaz takror ochilmaydi).")
+    if r.status == NEED_PRICES:
+        if r.created_cp:
+            return (f"{head}\n\n🆕 <b>Yangi kontragent yaratildi.</b> Zakaz hali ochilmadi.\n"
+                    f"MoySklad'da kontragent kartochkasiga narx turini (<i>Тип цен</i>) belgilang va mahsulotlarda "
+                    f"shu narx turi bo'yicha narx bo'lsin. Keyin «🔁 Qayta urinish» ni bosing — faylni qayta yuborish shart emas.")
+        if r.missing_prices:
+            lst = "\n".join(f"  • {_e(x)}" for x in r.missing_prices)
+            return (f"{head}\n\n💲 «{_e(r.price_type)}» narx turi bo'yicha <b>narx yo'q</b>:\n{lst}\n\n"
+                    f"MoySklad'da narxni qo'ying va «🔁 Qayta urinish» ni bosing.")
+        return (f"{head}\n\n💲 Kontragentga <b>narx turi (Тип цен) belgilanmagan</b>. Belgilang va «🔁 Qayta urinish» ni bosing.")
+    if r.status == NEED_PRODUCTS:
+        lst = "\n".join(f"  • {_e(x)}" for x in r.missing_products)
+        return (f"{head}\n\n📦 MoySklad'da <b>topilmagan mahsulotlar</b>:\n{lst}\n\n"
+                f"Mahsulot kartochkasiga shu shtrixkodni qo'shing (yoki nomini fayldagiday qiling), so'ng «🔁 Qayta urinish».")
+    return f"{head}\n\n❌ Xato: {_e(r.error)}\n\nTuzatgach «🔁 Qayta urinish» ni bosing."
+
+
+STATUS_LABEL = {SHIPPED: "✅ otgruzka bo'ldi", ORDERED: "🟡 otgruzka qilinmadi", NEED_PRICES: "💲 narx kutilmoqda",
+                NEED_PRODUCTS: "📦 mahsulot topilmadi", ERROR: "❌ xato", DUPLICATE: "♻️ takror"}
+
+
+def format_summary(results: list[Result]) -> str:
+    """«Hammasini qayta urinish» natijasi: nechtasi bo'ldi, qolganlari nega kutmoqda."""
+    if not results:
+        return "ℹ️ Qayta urinadigan zakaz yo'q."
+    done = [r for r in results if r.status == SHIPPED]
+    left = [r for r in results if r.status != SHIPPED]
+    lines = [f"🔁 <b>Qayta urinish:</b> {len(done)} ta otgruzka bo'ldi, {len(left)} ta kutmoqda"]
+    for r in done:
+        lines.append(f"  ✅ №{_e(r.order_no)} — {_e(r.store)} → otgruzka №{_e(r.demand)} ({_n(r.total)} so'm)")
+    for r in left:
+        why = r.error or STATUS_LABEL.get(r.status, r.status)
+        extra = ""
+        if r.missing_prices:
+            extra = f" ({_e(', '.join(r.missing_prices[:3]))})"
+        elif r.missing_products:
+            extra = f" ({_e(', '.join(r.missing_products[:3]))})"
+        lines.append(f"  ⏳ №{_e(r.order_no)} — {_e(r.store)}: {_e(why)}{extra}")
+    return "\n".join(lines)
+
+
+def format_status(rows: list[dict]) -> str:
+    """/zanjir: kutayotgan va oxirgi zakazlar ro'yxati (database.chain_orders qatorlari)."""
+    pending = [r for r in rows if r["status"] in RETRYABLE]
+    done = [r for r in rows if r["status"] == SHIPPED]
+    out = ["📑 <b>Zanjir zakazlari</b> (Excel)\n",
+           "Excel faylni (.xls / .xlsx) shu chatga yuboring — bot zakazni ochadi va otgruzka qiladi.\n"
+           "Narx faqat MoySklad'dagi kontragentning narx turidan olinadi."]
+    if pending:
+        out.append(f"\n⏳ <b>Kutayotganlar ({len(pending)}):</b>")
+        for r in pending[:15]:
+            out.append(f"  • №{_e(r['order_no'])} — {_e(r.get('store_name'))}: {STATUS_LABEL.get(r['status'], r['status'])}")
+    if done:
+        out.append(f"\n✅ <b>Oxirgi otgruzkalar:</b>")
+        for r in done[:5]:
+            out.append(f"  • №{_e(r['order_no'])} — {_e(r.get('store_name'))} → №{_e(r.get('demand_name'))}")
+    if not pending and not done:
+        out.append("\nHali zakaz yo'q.")
+    return "\n".join(out)

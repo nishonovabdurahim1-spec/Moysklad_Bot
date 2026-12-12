@@ -402,12 +402,56 @@ async def apply_comment_items(ctx: dict) -> list[str]:
         if not items:
             return []
         price_type = ((ctx.get("agent") or {}).get("priceType") or {}).get("name")
-        res = await comment_ai.resolve(items, ctx.get("rows") or [], price_type)
+        store_href = ((ctx.get("store") or {}).get("meta") or {}).get("href", "")
+        res = await comment_ai.resolve(items, ctx.get("rows") or [], price_type, _id_from_href(store_href) if store_href else None)
     except Exception:
         logger.exception("Zakaz izohini tahlil qilib bo'lmadi (otgruzka davom etadi)")
         return []
+    ctx["_base_positions"] = list(ctx["positions"])        # MoySklad izoh mahsulotini rad etsa — shularsiz qayta urinamiz
     ctx["positions"] = list(ctx["positions"]) + res["positions"]
     return [f"✅ Qo'shildi: {x}" for x in res["added"]] + [f"⚠️ Qo'shilmadi: {x}" for x in res["skipped"]]
+
+
+def _is_name_conflict(e: Exception) -> bool:
+    """MoySklad 412: «нарушено ограничение уникальности параметра 'name'» — hujjat raqami allaqachon bor."""
+    msg = str(e).lower()
+    return "412" in msg and "'name'" in msg and ("уникальн" in msg or "unique" in msg)
+
+
+async def _next_demand_numbers() -> list[str]:
+    """Eng katta raqamli otgruzka nomidan keyingi bo'sh raqamlar (xuddi shu uzunlikda, bosh nollar saqlanadi)."""
+    names: list[str] = []
+    for order in ("moment,desc", "name,desc"):
+        data = await api._request("GET", "/entity/demand", params={"order": order, "limit": 100})
+        names += [str(r.get("name") or "") for r in data.get("rows", [])]
+    nums = [(int(re.sub(r"\D", "", n)), n) for n in names if re.fullmatch(r"\D*\d+\D*", n)]
+    if not nums:
+        raise ShippingError("Otgruzka raqamini avtomatik tanlab bo'lmadi — MoySklad'da raqamlashni tekshiring.")
+    top, top_name = max(nums)
+    width = len(re.sub(r"\D", "", top_name))
+    return [str(top + i).zfill(width) for i in range(1, 4)]
+
+
+async def post_demand(body: dict) -> dict:
+    """Otgruzkani yaratadi. MoySklad raqam to'qnashuvi (412 name) bersa — bo'sh raqamni o'zi topib qayta uriniladi."""
+    try:
+        return await api._request("POST", "/entity/demand", json_body=body)
+    except api.MoySkladError as e:
+        if not _is_name_conflict(e):
+            raise
+        logger.warning("Otgruzka raqami band (412), bo'sh raqam qidirilmoqda: %s", e)
+        first = e
+    last: Exception = first
+    for number in await _next_demand_numbers():
+        try:
+            demand = await api._request("POST", "/entity/demand", json_body={**body, "name": number})
+            logger.info("Otgruzka bo'sh raqam bilan yaratildi: %s", number)
+            return demand
+        except api.MoySkladError as e:
+            if not _is_name_conflict(e):
+                raise
+            last = e
+    raise last
 
 
 async def create_shipment(order_id: str, store_id: str | None = None,
@@ -432,7 +476,16 @@ async def create_shipment(order_id: str, store_id: str | None = None,
     if moment:
         body["moment"] = moment
     logger.info("Otgruzka yaratilmoqda: buyurtma %s", ctx["order"].get("name"))
-    demand = await api._request("POST", "/entity/demand", json_body=body)
+    try:
+        demand = await post_demand(body)
+    except api.MoySkladError as e:
+        if "_base_positions" not in ctx or len(ctx["positions"]) == len(ctx["_base_positions"]):
+            raise
+        # izohdan qo'shilgan mahsulot (masalan skladda yetmaydi va minus taqiqlangan) tufayli rad etildi — asosiy otgruzkani saqlab qolamiz
+        logger.warning("Otgruzka izoh mahsulotlari bilan rad etildi (%s), ularsiz qayta urinilmoqda", e)
+        body["positions"] = ctx["_base_positions"]
+        demand = await post_demand(body)
+        notes = [n for n in notes if not n.startswith("✅")] + [f"⚠️ Izoh mahsulotlari qo'shilmadi — MoySklad rad etdi: {e}"]
     if notes:
         demand["_notes"] = notes
         logger.info("Izoh bo'yicha (%s): %s", ctx["order"].get("name"), "; ".join(notes))

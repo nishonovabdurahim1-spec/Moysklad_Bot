@@ -155,6 +155,54 @@ def init_db() -> None:
             )
             """
         )
+        # Eski («Izoh nazorati») sxemasi: comment_aliases(k, alias, product_id, product_name) — yangi lug'at sxemasiga ko'chiriladi
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(comment_aliases)")}
+        legacy = [tuple(r) for r in conn.execute("SELECT k, alias, product_name FROM comment_aliases")] if "k" in cols and "phrase" not in cols else None
+        if legacy is not None:
+            conn.execute("ALTER TABLE comment_aliases RENAME TO comment_aliases_legacy")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS comment_aliases (    -- «Izoh lug'ati»: tochka yozuvi -> MoySklad mahsuloti (admin o'rgatadi)
+                alias   TEXT PRIMARY KEY,        -- solishtirish kaliti (kichik harf, lotin->kirill)
+                phrase  TEXT NOT NULL,           -- admin yozgandek ko'rinadigan nom
+                product TEXT NOT NULL,           -- MoySklad nomi (bir nechta bo'lsa «;» bilan)
+                per     REAL NOT NULL DEFAULT 1, -- 1 blok/quti = necha dona (faqat izohda blok/quti yozilganda)
+                created_at INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        for k, alias, product_name in legacy or []:
+            if k and product_name:
+                conn.execute("INSERT OR IGNORE INTO comment_aliases (alias, phrase, product, per, created_at) VALUES (?, ?, ?, 1, ?)",
+                             (k, alias or k, product_name, int(time.time())))
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chain_store (      -- zanjir do'koni -> MoySklad kontragenti
+                store_key  TEXT PRIMARY KEY,
+                agent_id   TEXT,
+                agent_name TEXT,
+                updated_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chain_orders (     -- Excel zakazlar: holati va qayta urinish uchun ma'lumot
+                order_no      TEXT PRIMARY KEY,
+                store_key     TEXT,
+                store_name    TEXT,
+                status        TEXT,
+                ms_order_id   TEXT,
+                ms_order_name TEXT,
+                demand_name   TEXT,
+                total         REAL,
+                payload       TEXT,
+                note          TEXT,
+                created_at    INTEGER,
+                updated_at    INTEGER
+            )
+            """
+        )
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():
@@ -356,6 +404,23 @@ def vil_branch_delete(alias: str) -> None:
         conn.execute("DELETE FROM vil_branches WHERE alias = ?", (alias,))
 
 
+def comment_aliases_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT alias, phrase, product, per FROM comment_aliases ORDER BY lower(phrase)")]
+
+
+def comment_alias_set(alias: str, phrase: str, product: str, per: float = 1) -> None:
+    with _conn() as conn:
+        conn.execute("INSERT INTO comment_aliases (alias, phrase, product, per, created_at) VALUES (?, ?, ?, ?, ?) "
+                     "ON CONFLICT(alias) DO UPDATE SET phrase=excluded.phrase, product=excluded.product, per=excluded.per",
+                     (alias, phrase, product, per, int(time.time())))
+
+
+def comment_alias_delete(alias: str) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM comment_aliases WHERE alias = ?", (alias,)).rowcount > 0
+
+
 def box_size_set(product_id: str, name: str, qty: float) -> None:
     """1 quti = qty dona (asosiy birlik). Izohdagi «3 quti fanta» ni otgruzkaga qo'shish uchun."""
     with _conn() as conn:
@@ -368,7 +433,7 @@ def box_size_get(product_id: str | None) -> float | None:
         return None
     with _conn() as conn:
         r = conn.execute("SELECT qty FROM box_sizes WHERE product_id = ?", (product_id,)).fetchone()
-        return float(r[0]) if r else None
+    return float(r[0]) if r else None
 
 
 def box_sizes_all() -> list[dict]:
@@ -428,3 +493,57 @@ def count_log_list(limit: int = 50) -> list[dict]:
     with _conn() as conn:
         rows = conn.execute("SELECT * FROM count_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+# ----------------------------------------------------------------------
+# Zanjir (Excel) zakazlari
+# ----------------------------------------------------------------------
+def chain_store_get(store_key: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM chain_store WHERE store_key = ?", (store_key,)).fetchone()
+        return dict(row) if row else None
+
+
+def chain_store_set(store_key: str, agent_id: str, agent_name: str) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO chain_store (store_key, agent_id, agent_name, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(store_key) DO UPDATE SET agent_id = excluded.agent_id, "
+            "agent_name = excluded.agent_name, updated_at = excluded.updated_at",
+            (store_key, agent_id, agent_name, int(time.time())),
+        )
+
+
+_CHAIN_FIELDS = ("store_key", "store_name", "status", "ms_order_id", "ms_order_name", "demand_name", "total", "payload", "note")
+
+
+def chain_order_get(order_no: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM chain_orders WHERE order_no = ?", (order_no,)).fetchone()
+        return dict(row) if row else None
+
+
+def chain_order_save(order_no: str, **fields) -> None:
+    """Zakazni yaratadi yoki berilgan maydonlarni yangilaydi (qolganlari o'zgarmaydi)."""
+    bad = set(fields) - set(_CHAIN_FIELDS)
+    if bad:
+        raise ValueError(f"Noma'lum maydon: {sorted(bad)}")
+    now = int(time.time())
+    with _conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO chain_orders (order_no, created_at, updated_at) VALUES (?, ?, ?)",
+                     (order_no, now, now))
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            conn.execute(f"UPDATE chain_orders SET {sets}, updated_at = ? WHERE order_no = ?",
+                         (*fields.values(), now, order_no))
+
+
+def chain_orders_list(statuses: tuple[str, ...] | None = None, limit: int = 20) -> list[dict]:
+    with _conn() as conn:
+        if statuses:
+            q = ",".join("?" for _ in statuses)
+            rows = conn.execute(f"SELECT * FROM chain_orders WHERE status IN ({q}) "
+                                "ORDER BY updated_at DESC LIMIT ?", (*statuses, limit)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM chain_orders ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]

@@ -89,7 +89,54 @@ async def comment_check(request: web.Request) -> web.Response:
     text = str((await request.json()).get("text") or "")[:4000]
     if not text.strip():
         return _err(400, "Matn bo'sh.")
-    return web.json_response({"items": await comment_items.preview(text)})
+    store_id = None
+    try:
+        import autoship
+        store_id = autoship._id_from_href((await autoship.get_store())["meta"]["href"])
+    except Exception:
+        pass                                  # ombor aniqlanmasa — qoldiq ko'rsatilmaydi, qolgani ishlaydi
+    return web.json_response({"items": await comment_items.preview(text, store_id)})
+
+
+async def comment_aliases_list(request: web.Request) -> web.Response:
+    """Izoh lug'ati: admin o'rgatgan so'zlar."""
+    import database
+    return web.json_response({"items": database.comment_aliases_all()})
+
+
+async def comment_alias_save(request: web.Request) -> web.Response:
+    """Izoh lug'atiga so'z qo'shadi/yangilaydi: {phrase, product («;» bilan bir nechta), per}. Mahsulot MoySklad'da bo'lishi shart."""
+    import comment_alias
+    import database
+    body = await request.json() if request.can_read_body else {}
+    phrase = " ".join(str(body.get("phrase") or "").split())[:120]
+    key = comment_alias.key(phrase)
+    names = comment_alias.split_products(str(body.get("product") or ""))[:10]
+    if not key or len(key) < 2:
+        return _err(400, "So'z (tochka yozgan nom) kerak.")
+    if not names:
+        return _err(400, "Mahsulotni tanlang.")
+    try:
+        per = float(str(body.get("per") if body.get("per") not in (None, "") else 1).replace(",", "."))
+    except ValueError:
+        return _err(400, "«Nechta dona» noto'g'ri.")
+    if not 0 < per <= 100000:
+        return _err(400, "«Nechta dona» 0 dan katta bo'lishi kerak.")
+    entry = {"product": ";".join(names)}
+    _, missing = await comment_alias.products_of(entry)
+    if missing:
+        return _err(400, f"MoySklad'da topilmadi: «{'», «'.join(missing)}». Mahsulotni qidiruvdan tanlang.")
+    database.comment_alias_set(key, phrase, entry["product"], per)
+    return web.json_response({"ok": True, "alias": key, "phrase": phrase, "product": entry["product"], "per": per})
+
+
+async def comment_alias_delete(request: web.Request) -> web.Response:
+    import comment_alias
+    import database
+    key = comment_alias.key(request.query.get("alias", ""))
+    if not key:
+        return _err(400, "So'z kerak.")
+    return web.json_response({"ok": True, "deleted": database.comment_alias_delete(key)})
 
 
 async def standards_list(request: web.Request) -> web.Response:
@@ -642,6 +689,9 @@ def register(app: web.Application) -> None:
         web.post("/api/feedup/parse", feedup_parse),
         web.get("/api/feedup/agents", feedup_agents),
         web.post("/api/comment-check", comment_check),
+        web.get("/api/comment-aliases", comment_aliases_list),
+        web.post("/api/comment-aliases", comment_alias_save),
+        web.delete("/api/comment-aliases", comment_alias_delete),
         web.post("/api/viloyat/parse", vil_parse),
         web.get("/api/viloyat", vil_list),
         web.post("/api/viloyat/items", vil_item_save),

@@ -27,6 +27,8 @@
   --danger:#C62828; --ok:#2E7D5B;
   --vio-hi:color-mix(in srgb,var(--vio) 78%,#fff);
   --vio-lo:color-mix(in srgb,var(--vio) 86%,var(--navy));
+  --warn:#B7791F; --s0:#1E9E6A; --s1:#2F62C8; --s2:#6C4DF6; --s3:#E8601F;
+  --on-navy:var(--cream);                                    /* to'q (navy) plitka ustidagi matn */
   --on-vio:#fff;                                             /* binafsha ustidagi matn */
   --coral-hi:color-mix(in srgb,var(--coral) 74%,#fff);       /* gradient: yorug' uchi */
   --coral-lo:color-mix(in srgb,var(--coral) 92%,var(--navy));/* gradient: to'q uchi (navy matn kontrasti 4.5+) */
@@ -41,6 +43,17 @@ html[data-theme="orange"]{
   --navy:#2B1708; --cream:#FFF3EA; --coral:#FF6B2C; --vio:#FF6B2C; --on-vio:#2B1708;
   --navy-hi:color-mix(in srgb,var(--navy) 66%,#C2763C);
 }
+/* 🌙 Qorong'i mavzu (☀/🌙 tugmasi bilan almashtiriladi) */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --cream:#12111C; --bg:#1C1A2E; --text:#F1EEFF; --hint:#A9A4CC; --link:#F1EEFF; --line:rgba(255,255,255,.10);
+  --field:#262340; --danger:#FF6B6B; --ok:#43D18B; --sand:#F2B58C; --vio:#8B74FF; --coral:#FF8A4C;
+  --on-navy:#F3F0FF; --warn:#F5B83D;
+  --shadow:0 10px 28px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3);
+  --s0:#4ADE9A; --s1:#6EA0FF; --s2:#A592FF; --s3:#FFA070;
+}
+html[data-theme="dark"] .seg button.on{background:#3A3670;border-color:#3A3670}
+html[data-theme="dark"] .seg2:not(.plain) button.on{color:#1E1B4B}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--cream)}
 body{margin:0;color:var(--text);min-height:100vh;
@@ -95,7 +108,7 @@ textarea{resize:none;min-height:70px}
 .tile .em{position:absolute;top:8px;right:9px;font-size:34px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
 .tile .ok{position:absolute;top:10px;left:10px;width:22px;height:22px;border-radius:50%;display:none;place-items:center;
   background:var(--bg);color:var(--navy);font-size:13px;font-weight:800}
-.tile.t-supply{background:linear-gradient(150deg,var(--navy-hi),var(--navy));color:var(--cream)}
+.tile.t-supply{background:linear-gradient(150deg,var(--navy-hi),var(--navy));color:var(--on-navy)}
 .tile.t-demand{background:linear-gradient(150deg,var(--coral-hi),var(--coral));color:var(--navy)}
 .tile.t-loss{background:linear-gradient(150deg,var(--sand),color-mix(in srgb,var(--sand) 68%,#E6A97E));color:var(--navy)}
 .tile.on{filter:none;transform:translateY(-3px) scale(1.03);
@@ -107,7 +120,7 @@ textarea{resize:none;min-height:70px}
 .seg::-webkit-scrollbar{display:none}
 .seg button{flex:1 0 auto;white-space:nowrap;padding:9px 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);
   font-size:13px;font-weight:700;color:var(--text)}
-.seg button.on{background:var(--navy);border-color:var(--navy);color:var(--cream)}
+.seg button.on{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}
 .seg+.seg{margin-top:2px}
 
 /* ---------- ro'yxatlar ---------- */
@@ -164,7 +177,7 @@ textarea{resize:none;min-height:70px}
 .price input{text-align:right;padding:9px 8px;border-radius:14px}
 .sum{min-width:66px;text-align:right;font-weight:800}
 .total{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:15px 18px;border-radius:20px;
-  background:linear-gradient(135deg,var(--navy),var(--navy-hi));color:var(--cream);font-weight:800;font-size:17px;
+  background:linear-gradient(135deg,var(--navy),var(--navy-hi));color:var(--on-navy);font-weight:800;font-size:17px;
   box-shadow:0 12px 24px color-mix(in srgb,var(--navy) 30%,transparent)}
 .empty{color:var(--hint);text-align:center;padding:16px 0}
 
@@ -222,7 +235,8 @@ textarea{resize:none;min-height:70px}
 .ico.t-customerorder{background:color-mix(in srgb,var(--vio) 18%,transparent)}
 .ico.t-cust{background:linear-gradient(145deg,var(--vio),var(--vio-lo));color:var(--on-vio);font-weight:800}
 .hr{display:flex;align-items:center;gap:8px;min-width:0}
-.themebtn{flex:none;width:38px;height:38px;border:0;border-radius:50%;background:var(--bg);box-shadow:var(--shadow);font-size:17px}
+.themebtn{flex:none;width:38px;height:38px;border:0;border-radius:50%;background:var(--bg);box-shadow:var(--shadow);display:grid;place-items:center;color:var(--hint)}
+.themebtn .svg svg{width:20px;height:20px}
 .tab{position:relative}
 .nb{position:absolute;top:2px;right:calc(50% - 25px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--vio);color:var(--on-vio);
   font-size:11px;font-style:normal;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
@@ -311,6 +325,48 @@ label.sw{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px
 #intro.fast .in-chip,#intro.fast .in-chip b,#intro.fast .in-link,#intro.fast .in-bar,#intro.fast .in-msg{animation-delay:.45s!important}
 #intro .in-ver{position:absolute;left:16px;bottom:calc(26px + env(safe-area-inset-bottom));font-size:11px;color:rgba(255,255,255,.35)}
 
+
+/* ---------- qoldiq jadvali ---------- */
+.seg2.plain{background:color-mix(in srgb,var(--vio) 10%,var(--bg));box-shadow:inset 0 0 0 1px var(--line)}
+.seg2.plain button{color:var(--hint)}
+.seg2.plain button.on{background:var(--bg);color:var(--text);box-shadow:var(--shadow)}
+.sbox{position:relative;margin-bottom:12px}
+.sbox .svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--hint);pointer-events:none}
+.sbox .svg svg{width:19px;height:19px}
+.sbox input{padding-left:46px;border-radius:999px;background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--line)}
+.chips{display:flex;gap:8px;margin-bottom:12px;overflow-x:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;border:0;border-radius:999px;padding:10px 20px;font-size:15px;font-weight:600;white-space:nowrap;
+  background:color-mix(in srgb,var(--vio) 10%,var(--bg));color:var(--hint)}
+.chips button.on{background:var(--coral);color:var(--btn-text);font-weight:800}
+.stt{--cols:3;font-variant-numeric:tabular-nums}
+.stt .hd,.stt .tr{display:grid;grid-template-columns:minmax(0,1fr) repeat(var(--cols),minmax(34px,46px)) 56px;column-gap:6px;align-items:center}
+.stt .hd{padding:6px 0 8px;font-size:13px;font-weight:600;color:var(--hint);border-bottom:1px solid var(--line)}
+.stt .hd span,.stt .tr span{text-align:right}
+.stt .hd span:first-child,.stt .tr span:first-child{text-align:left}
+.stt .hd .c0{color:var(--s0)}.stt .hd .c1{color:var(--s1)}.stt .hd .c2{color:var(--s2)}.stt .hd .c3{color:var(--s3)}
+.stt .row2{border-bottom:1px solid var(--line)}
+.stt .tr{width:100%;padding:15px 0;border:0;background:none;text-align:left;font-size:16px;color:var(--text)}
+.stt .tr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stt .tr .tot{font-weight:800}
+.stt .z{color:var(--danger)}.stt .lo{color:var(--warn)}
+.stt .row2.open{border:1px solid var(--line);border-radius:20px;padding:0 14px 14px;margin:6px -2px;background:var(--bg);box-shadow:var(--shadow)}
+.stt .row2.open .tr{padding:14px 0 10px}
+.stt .row2.open .tr .nm{white-space:normal;font-weight:800}
+.stt .sbar{display:grid;grid-template-columns:104px minmax(0,1fr) 46px;align-items:center;gap:10px;margin:8px 0}
+.stt .sbar .schip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;padding:7px 8px;border-radius:999px;font-size:14px;font-weight:700;
+  background:color-mix(in srgb,var(--c) 14%,var(--bg));color:var(--c)}
+.stt .sbar .trk{flex:1;height:12px;border-radius:99px;background:color-mix(in srgb,var(--vio) 12%,var(--bg));overflow:hidden}
+.stt .sbar .trk i{display:block;height:100%;border-radius:99px;background:var(--c)}
+.stt .sbar b{text-align:right;font-size:17px}
+.stt .meta{display:flex;justify-content:space-between;margin:12px 2px 12px;color:var(--hint);font-size:15px}
+.stt .meta b{color:var(--text)}
+.stt .sacts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stt .sacts button{display:flex;align-items:center;justify-content:center;gap:8px;padding:15px 0;border:1.5px solid var(--line);border-radius:18px;
+  background:color-mix(in srgb,var(--vio) 9%,var(--bg));color:var(--text);font-size:16px;font-weight:600}
+.stt .sacts .svg svg{width:18px;height:18px}
+.stt .cnt{padding:10px 2px;color:var(--hint);font-size:12px}
+
 /* ---------- v30 (M dizayn): yumaloq tur almashtirgich, ro'yxat ko'rinishidagi sozlamalar, mijoz qatori, jami-panel ---------- */
 .seg2{display:flex;background:var(--bg);border-radius:99px;padding:4px;margin-bottom:14px;box-shadow:var(--shadow)}
 .seg2 button{flex:1;border:0;background:none;padding:11px 0;border-radius:99px;font:inherit;font-size:13px;font-weight:800;color:var(--hint);transition:background .2s,color .2s}
@@ -328,7 +384,7 @@ label.sw{display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:14px
 .cpbar .nm b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .cpbar button{border:0;background:none;font-size:18px;color:var(--vio);padding:6px 8px}
 .dock{display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:520px;margin:0 auto;padding:10px 10px 10px 18px;
-  border-radius:24px;background:var(--navy);color:var(--cream);pointer-events:auto;box-shadow:0 16px 30px color-mix(in srgb,var(--navy) 38%,transparent)}
+  border-radius:24px;background:var(--navy);color:var(--on-navy);pointer-events:auto;box-shadow:0 16px 30px color-mix(in srgb,var(--navy) 38%,transparent)}
 .dock .sm small{display:block;font-size:11px;opacity:.7;font-weight:600}.dock .sm b{font-size:18px}
 .dock button{width:auto!important;margin:0!important;padding:13px 22px!important;border-radius:16px!important;font-size:16px!important}
 .stories{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 2px;scrollbar-width:none}
@@ -387,6 +443,11 @@ const ICONS = {   // faqat o'zimizning doimiy SVG chizmalari (foydalanuvchi ma'l
   hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   logo: '<path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v7l9 5 9-5V9"/>',
   ord: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  count: '<path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13.5l2 2 4-4.5"/>',
+  move: '<path d="M4 9h15M15.5 5.5L19 9l-3.5 3.5"/><path d="M20 15H5M8.5 11.5L5 15l3.5 3.5"/>',
   cust: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
 };
 function icon(name) {
@@ -432,7 +493,7 @@ function el(tag, attrs, ...kids) {
     else if (k === "value") n.value = v;
     else n.setAttribute(k, v === true ? "" : v);
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(kid));
   return n;
 }
 
@@ -471,12 +532,12 @@ const Cache = {
 const S = {
   boot: null, tab: "doc", dir: "demand", orgId: null, storeId: null, payId: null,
   cp: null, cart: [], comment: "", when: "", rid: uuid(), sending: false, done: null,
-  stockStore: "", stockQ: "", stockRes: null, stockMode: "view", cnt: {vals: {}, names: {}, src: {}, mvTo: "", mprev: null, prev: null, done: null, busy: false, hist: null},
+  stockStore: "", stockQ: "", stockRes: null, stockMode: "view", stockTbl: null, stockFilter: "all", stockOpen: "", stockTblWant: false, cnt: {vals: {}, names: {}, src: {}, mvTo: "", mprev: null, prev: null, done: null, busy: false, hist: null},
   ship: {rows: null, fresh: [], sum: null, loading: false, err: null, tok: 0},
   ord: {state: "all", q: "", rows: null, states: [], loading: false, err: null, tok: 0},
   dem: {q: "", from: "", to: "", rows: null, loading: false, err: null, tok: 0},
   docBusy: null,
-  cm: {text: "", items: null, busy: false},
+  cm: {text: "", items: null, busy: false, teach: null, list: null, showList: false, q: "", found: []},
   std: {list: null, chk: null, checking: false, q: "", sel: null, found: [], busy: false, err: null},
   ab: {date: "", data: null, loading: false, err: null, tok: 0, view: "p", open: null, stale: false},
   vl: {open: false, tab: "new", branch: "", agentId: "", text: "", date: "", res: null, busy: false, picks: {}, groups: {}, rid: uuid(), tok: 0, log: [],
@@ -560,7 +621,8 @@ function render() {
           S.tab = "doc"; S.od = null; S.cd = null; render();
           const t = document.getElementById("settings"); if (t) t.scrollIntoView({behavior: "smooth", block: "center"});
         }}, el("span", {}, "🏢"), el("span", {}, org.name)) : null,
-        el("button", {class: "themebtn", "aria-label": "Rang mavzusi", onclick: toggleTheme}, "🎨"))),
+        el("button", {class: "themebtn", "aria-label": document.documentElement.dataset.theme === "dark" ? "Yorug' mavzu" : "Qorong'i mavzu", onclick: toggleTheme},
+          icon(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")))),
     el("main", {class: entering ? "enter" : ""}, main),
     showBar ? (actions ? actionBar(actions) : submitBar()) : null,
     el("nav", {class: "nav"},
@@ -578,17 +640,21 @@ function render() {
   });
 }
 
-/* ---------- rang mavzusi ---------- */
-const THEME_BG = {violet: "#F6F3FF", orange: "#FFF3EA"};
+/* ---------- rang mavzusi (yorug' / qorong'i) ---------- */
+const THEME_BG = {light: "#F6F3FF", dark: "#12111C"};
 function applyTheme(name) {
-  document.documentElement.dataset.theme = name === "orange" ? "orange" : "violet";
+  name = name === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = name;
   try { localStorage.setItem("theme", name); } catch (_) { /* saqlab bo'lmasa — jim */ }
-  const color = THEME_BG[name] || THEME_BG.violet;
+  const color = THEME_BG[name];
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", color);
   if (tg) for (const fn of ["setHeaderColor", "setBackgroundColor", "setBottomBarColor"]) { try { if (tg[fn]) tg[fn](color); } catch (_) {} }
 }
-function toggleTheme() { applyTheme(document.documentElement.dataset.theme === "orange" ? "violet" : "orange"); }
-try { applyTheme(localStorage.getItem("theme") === "orange" ? "orange" : "violet"); } catch (_) {}
+function toggleTheme() { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); if (typeof render === "function" && S.boot) render(); }
+try {
+  const saved = localStorage.getItem("theme");
+  applyTheme(saved === "dark" || saved === "light" ? saved : (tg && tg.colorScheme === "dark") ? "dark" : "light");
+} catch (_) { applyTheme("light"); }
 
 function select(options, value, onchange, placeholder) {
   const s = el("select", {onchange: e => onchange(e.target.value)},
@@ -918,8 +984,9 @@ const stockSearch = debounce(async () => {
 }, 700);
 
 function stockView() {
-  const mode = el("div", {class: "seg"}, [["view", "🔎 Ko'rish"], ["count", "🧮 Sanash"], ["move", "🔄 Ko'chirish"]].map(([k, t]) =>
-    el("button", {class: S.stockMode === k ? "on" : "", onclick: () => { S.stockMode = k; S.stockRes = null; Object.assign(S.cnt, {prev: null, mprev: null, done: null, vals: {}, names: {}, src: {}}); stockSearch(); render(); }}, t)));
+  const mode = el("div", {class: "seg2 plain", role: "tablist"}, [["view", "Ko'rish"], ["count", "Sanash"], ["move", "Ko'chirish"]].map(([k, t]) =>
+    el("button", {class: S.stockMode === k ? "on" : "", role: "tab", "aria-selected": S.stockMode === k ? "true" : "false", onclick: () => {
+      S.stockMode = k; S.stockRes = null; Object.assign(S.cnt, {prev: null, mprev: null, done: null, vals: {}, names: {}, src: {}}); stockSearch(); render(); }}, t)));
   return [mode, ...(S.stockMode === "count" ? countView() : S.stockMode === "move" ? moveView() : stockViewBody())];
 }
 
@@ -1071,29 +1138,62 @@ function countView() {
   ];
 }
 
+/* Ko'rish: barcha mahsulotlar × omborlar jadvali (qidiruv, filtr, bosilganda ochiladigan ombor-bar'lar) */
+const STORE_COLORS = ["var(--s0)", "var(--s1)", "var(--s2)", "var(--s3)"];
+const stockTableLoad = debounce(async () => {
+  const key = S.stockQ.trim() + "|" + S.stockFilter;
+  try { S.stockTbl = {key, ts: Date.now(), data: await api("/api/stock-table?filter=" + S.stockFilter + "&q=" + encodeURIComponent(S.stockQ.trim()))}; }
+  catch (e) { S.stockTbl = {key, ts: Date.now(), error: e.message}; toast(e.message); }
+  S.stockTblWant = false;
+  render();
+}, 300);
+
+function stockCell(v, low) { return el("span", {class: v <= 0 ? "z" : v < low ? "lo" : ""}, fmt(v)); }
+
+function stockGo(mode, r, stores) {            // «Sanash» / «Ko'chirish»: eng ko'p qoldiqli ombor bilan shu mahsulotga o'tadi
+  const order = r.stock.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+  const from = stores[order[0][1]].id;
+  const to = (stores[order.filter(o => stores[o[1]].id !== from).pop()[1]] || {}).id || "";
+  S.stockMode = mode; S.stockStore = from; S.stockQ = r.name; S.stockRes = null;
+  Object.assign(S.cnt, {prev: null, mprev: null, done: null, vals: {}, names: {}, src: {}, mvTo: mode === "move" ? to : ""});
+  stockSearch(); render();
+}
+
 function stockViewBody() {
-  const key = S.stockQ.trim() + "|" + S.stockStore;
-  return [
-    el("div", {class: "card"},
-      el("label", {}, "🏬 Ombor"),
-      select(S.boot.stores, S.stockStore, v => { S.stockStore = v; stockSearch(); render(); }, "Barcha omborlar"),
-      el("label", {}, "🔎 Mahsulot"),
-      el("input", {"data-k": "stock", type: "search", placeholder: "Nom yoki artikul...", value: S.stockQ,
-        oninput: e => { S.stockQ = e.target.value; stockSearch(); }})),
-    S.stockRes && S.stockRes.key === key ? el("div", {class: "card"},
-      S.stockRes.rows.length ? S.stockRes.rows.map(r => r.stores ? el("div", {class: "row", style: "cursor:default;flex-wrap:wrap"},
-        el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
-          el("div", {class: "sub"}, (r.article ? r.article + " · " : "") + "Jami: " + fmt(r.stock_total) + (r.reserve_total ? " · rezerv: " + fmt(r.reserve_total) : ""))),
-        el("div", {class: "end"}, el("span", {class: "qty" + (r.available <= 0 ? " low" : "")}, fmt(r.available))),
-        el("div", {style: "width:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"},
-          r.stores.map(st => el("span", {class: "qty" + (st.stock <= 0 ? " low" : ""), style: "font-size:12px;padding:3px 9px"},
-            st.name.replace(/\s*Склад$/i, "") + ": " + fmt(st.stock))))) :
-        el("div", {class: "row", style: "cursor:default"},
-        el("div", {class: "grow"}, el("div", {class: "name"}, r.name), r.article ? el("div", {class: "sub"}, r.article) : null),
-        el("div", {class: "end"}, el("span", {class: "qty" + (r.stock <= 0 ? " low" : "")}, fmt(r.stock))))) :
-        el("div", {class: "empty"}, "Mahsulot topilmadi")) :
-      el("div", {class: "empty"}, "Mahsulot nomini yozing")
+  const key = S.stockQ.trim() + "|" + S.stockFilter;
+  const stale = !S.stockTbl || S.stockTbl.key !== key || Date.now() - S.stockTbl.ts > 20000;   // 20 soniyadan eskirsa — jimgina yangilanadi
+  if (stale && !S.stockTblWant) { S.stockTblWant = true; stockTableLoad(); }
+  const T = S.stockTbl && S.stockTbl.data, loaded = !!S.stockTbl && S.stockTbl.key === key;
+  const setFilter = f => { S.stockFilter = f; S.stockOpen = ""; S.stockTblWant = false; render(); };
+  const head = [
+    el("div", {class: "sbox"}, icon("search"),
+      el("input", {"data-k": "stock", type: "search", placeholder: "Mahsulot qidirish", value: S.stockQ, "aria-label": "Mahsulot qidirish",
+        oninput: e => { S.stockQ = e.target.value; S.stockOpen = ""; S.stockTblWant = true; stockTableLoad(); }})),
+    el("div", {class: "chips", role: "group", "aria-label": "Filtr"}, [["all", "Hammasi"], ["out", "Tugagan"], ["low", "Kam qolgan"]].map(([k, t]) =>
+      el("button", {class: S.stockFilter === k ? "on" : "", "aria-pressed": S.stockFilter === k ? "true" : "false", onclick: () => setFilter(k)}, t)))
   ];
+  if (!T) return [...head, S.stockTbl && S.stockTbl.error ? el("div", {class: "empty"}, S.stockTbl.error) : el("div", {class: "empty"}, "Yuklanmoqda...")];
+  const stores = T.stores, cols = Math.min(stores.length, 4);
+  const table = el("div", {class: "stt", style: "--cols:" + cols + (loaded ? "" : ";opacity:.55")},
+    el("div", {class: "hd"}, el("span", {}, "Mahsulot"), stores.slice(0, cols).map((st, i) => el("span", {class: "c" + i, title: st.name}, st.short)), el("span", {}, "Jami")),
+    T.rows.length ? T.rows.map(r => {
+      const open = S.stockOpen === r.id;
+      const tr = el("button", {class: "tr", "aria-expanded": open ? "true" : "false", onclick: () => { S.stockOpen = open ? "" : r.id; render(); }},
+        el("span", {class: "nm"}, r.name), r.stock.slice(0, cols).map(v => stockCell(v, T.low_cell)), el("span", {class: "tot"}, fmt(r.total)));
+      if (!open) return el("div", {class: "row2"}, tr);
+      const max = Math.max(1, ...r.stock);
+      return el("div", {class: "row2 open"}, tr,
+        stores.map((st, i) => el("div", {class: "sbar", style: "--c:" + STORE_COLORS[i % 4]},
+          el("span", {class: "schip"}, st.name.replace(/\s*Склад$/i, "")),
+          el("span", {class: "trk"}, el("i", {style: "width:" + Math.max(0, Math.min(100, r.stock[i] / max * 100)) + "%"})),
+          el("b", {class: r.stock[i] <= 0 ? "z" : r.stock[i] < T.low_cell ? "lo" : ""}, fmt(r.stock[i])))),
+        el("div", {class: "meta"}, el("span", {}, "Rezerv: " + fmt(r.reserve)), el("span", {}, "Mavjud: ", el("b", {}, fmt(r.available)))),
+        el("div", {class: "sacts"},
+          el("button", {onclick: () => stockGo("count", r, stores)}, icon("count"), "Sanash"),
+          el("button", {onclick: () => stockGo("move", r, stores)}, icon("move"), "Ko'chirish")));
+    }) : el("div", {class: "empty"}, S.stockQ.trim() || S.stockFilter !== "all" ? "Mahsulot topilmadi" : "Qoldiq ma'lumoti yo'q"),
+    T.count > T.rows.length ? el("div", {class: "cnt"}, T.rows.length + " / " + T.count + " ta ko'rsatildi — qidiruv bilan toraytiring") : null);
+  return [...head, table];
 }
 
 /* --- tarix --- */
@@ -1244,7 +1344,7 @@ function setPeriod(D, a, b) { D.from = a === "" ? "" : _daysAgo(a); D.to = a ===
 function demSummary(D) {
   if (!D.rows || !D.rows.length || !(D.q.trim() || D.from || D.to)) return null;
   const sum = D.rows.reduce((s, r) => s + (r.sum || 0), 0);
-  return el("div", {class: "card", style: "background:var(--navy);color:var(--cream)"},
+  return el("div", {class: "card", style: "background:var(--navy);color:var(--on-navy)"},
     el("div", {style: "font-weight:800"}, `📦 ${D.rows.length} ta otgruzka · ${fmt(sum)} so'm`),
     el("div", {class: "hint", style: "color:inherit;opacity:.8;margin-top:4px"}, "Eng oxirgisi: " + fmtMoment(D.rows[0].moment)));
 }
@@ -1346,7 +1446,7 @@ function abarotView() {
       [["p", "Mahsulot bo'yicha"], ["b", "Filial bo'yicha"]].map(([k, t]) =>
         el("button", {class: A.view === k ? "on" : "", onclick: () => { A.view = k; A.open = null; render(); }}, t))));
   if (!dd) return [bar, el("div", {class: "card"}, A.err ? el("div", {class: "err"}, "⚠️ " + A.err, el("button", {class: "more", onclick: () => loadAbarot()}, "Qayta urinish")) : spinner())];
-  const head = el("div", {class: "card", style: "background:var(--navy);color:var(--cream)"},
+  const head = el("div", {class: "card", style: "background:var(--navy);color:var(--on-navy)"},
     el("div", {style: "font-weight:800"}, `🥬 ${dd.products.length} xil mahsulot · ${dd.branches.length} filial · ${dd.orders} zakaz`),
     el("div", {class: "hint", style: "color:inherit;opacity:.8;margin-top:4px"}, `Guruh: «${dd.group}»`));
   if (!dd.orders) return [bar, head, el("div", {class: "card"}, el("div", {class: "empty"}, "Bu kunga «" + dd.group + "» zakazlari yo'q"))];
@@ -1783,33 +1883,108 @@ function vilBranches() {
     rows.length > 120 ? el("div", {class: "hint", style: "text-align:center;margin:8px"}, "Birinchi 120 ta ko'rsatildi — qidiruvdan foydalaning") : null].filter(Boolean);
 }
 
-/* ---------- Izoh tekshiruvi: tochka izohidagi so'rovlarni MoySklad mahsulotlariga moslash ---------- */
+/* ---------- Izoh tekshiruvi + lug'at: tochka yozuvini bir marta o'rgatasiz, bot keyin o'zi biladi ---------- */
 async function cmCheck() {
   const C = S.cm; if (!C.text.trim() || C.busy) return;
   C.busy = true; C.items = null; render();
   try { C.items = (await api("/api/comment-check", {method: "POST", body: {text: C.text}})).items; } catch (e) { toast(e.message); }
   C.busy = false; render();
 }
+async function cmLoadList() {
+  try { S.cm.list = (await api("/api/comment-aliases")).items; } catch (e) { toast(e.message); S.cm.list = S.cm.list || []; }
+  render();
+}
+const cmFind = debounce(async () => {
+  const q = S.cm.q.trim(); if (q.length < 2) { S.cm.found = []; return render(); }
+  try { S.cm.found = await api("/api/products?q=" + encodeURIComponent(q)); } catch (_) { S.cm.found = []; }
+  render();
+}, 300);
+function cmTeach(i) {
+  const old = i.learned && S.cm.list ? S.cm.list.find(a => a.phrase === i.alias) : null;
+  S.cm.teach = {raw: i.raw, phrase: i.alias || i.name, per: old ? old.per : (i.per || 1), picks: old ? old.product.split(";") : (i.learned ? (i.matches || []).map(m => m.name) : []), busy: false};
+  S.cm.q = ""; S.cm.found = []; render();
+}
+async function cmSave() {
+  const T = S.cm.teach; if (!T || T.busy) return;
+  if (!T.phrase.trim()) return toast("Tochka yozgan so'zni kiriting");
+  if (!T.picks.length) return toast("Bot qo'shadigan mahsulotni tanlang");
+  T.busy = true; render();
+  try {
+    await api("/api/comment-aliases", {method: "POST", body: {phrase: T.phrase, product: T.picks.join(";"), per: T.per}});
+    toast("Eslab qoldim ✓", true);
+    S.cm.teach = null; S.cm.q = ""; S.cm.found = []; S.cm.list = null;
+    if (S.cm.showList) cmLoadList();
+    await cmCheck();
+  } catch (e) { T.busy = false; toast(e.message); render(); }
+}
+async function cmDelete(a) {
+  if (!(await confirmAsk(`«${a.phrase}» ni lug'atdan o'chirasizmi?`))) return;
+  try {
+    await api("/api/comment-aliases?alias=" + encodeURIComponent(a.phrase), {method: "DELETE"});
+    S.cm.list = null; await cmLoadList(); if (S.cm.items) { S.cm.busy = false; await cmCheck(); }
+  } catch (e) { toast(e.message); }
+}
+const qtyText = x => String(+Number(x).toFixed(3));
+function cmTeachPanel(T) {
+  return el("div", {style: "margin-top:10px;padding-top:10px;border-top:1.5px dashed var(--line)"},
+    el("div", {style: "font-weight:800"}, "🎓 Botga o'rgatish"),
+    el("div", {class: "hint", style: "margin:4px 0 8px"}, "Tochka shunday yozsa, bot pastdagi mahsulotni o'zi qo'shadi."),
+    el("div", {class: "hint"}, "Tochka yozgan so'z"),
+    el("input", {"data-k": "cmphrase", value: T.phrase, style: "width:100%;box-sizing:border-box", oninput: ev => { T.phrase = ev.target.value; }}),
+    el("div", {class: "hint", style: "margin-top:10px"}, "Bot nimani qo'shsin? (MoySklad mahsuloti)"),
+    T.picks.length ? el("div", {style: "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"}, T.picks.map((n, k) =>
+      el("button", {class: "more", style: "margin:0;padding:6px 12px;font-size:13px", onclick: () => { T.picks.splice(k, 1); render(); }}, n + " ✕"))) : null,
+    el("input", {"data-k": "cmq", placeholder: "＋ Mahsulot nomini yozib qidiring...", value: S.cm.q, style: "width:100%;box-sizing:border-box",
+      oninput: ev => { S.cm.q = ev.target.value; cmFind(); }}),
+    S.cm.found.length ? el("div", {style: "margin-top:8px"}, S.cm.found.slice(0, 8).map(p =>
+      el("div", {class: "row", style: "cursor:pointer", onclick: () => { if (!T.picks.includes(p.name)) T.picks.push(p.name); S.cm.found = []; S.cm.q = ""; render(); }},
+        el("div", {class: "grow"}, el("div", {class: "name"}, p.name)), el("div", {class: "end"}, "＋")))) : null,
+    el("div", {class: "hint", style: "margin-top:10px"}, "1 blok/quti = nechta dona? (faqat izohda «блок / quti / коробка» yozilganda hisobga olinadi)"),
+    el("input", {"data-k": "cmper", inputmode: "decimal", value: T.per, style: "width:100%;box-sizing:border-box", oninput: ev => { T.per = ev.target.value; }}),
+    el("div", {style: "display:flex;gap:8px;margin-top:14px"},
+      el("button", {class: "more", style: "margin:0;flex:1", onclick: () => { S.cm.teach = null; render(); }}, "Bekor"),
+      el("button", {class: "more", id: "cmsave", style: "margin:0;flex:1.4;background:var(--coral);color:#fff", disabled: T.busy, onclick: cmSave}, T.busy ? "Saqlanmoqda..." : "Eslab qol ✓")));
+}
+function cmListCard() {
+  const C = S.cm;
+  return el("div", {class: "card"},
+    el("button", {class: "more", id: "cmlist", style: "margin:0;width:100%", onclick: () => { C.showList = !C.showList; if (C.showList && C.list === null) cmLoadList(); else render(); }},
+      (C.showList ? "▾ " : "▸ ") + "📚 O'rgatilgan so'zlar" + (C.list ? ` (${C.list.length})` : "")),
+    C.showList ? (C.list === null ? spinner() : C.list.length ?
+      el("div", {style: "margin-top:8px"}, C.list.map(a => el("div", {class: "row"},
+        el("div", {class: "grow"}, el("div", {class: "name"}, a.phrase),
+          el("div", {class: "hint"}, "→ " + a.product.split(";").join(" + ") + (a.per !== 1 ? ` · 1 blok = ${qtyText(a.per)} dona` : ""))),
+        el("button", {class: "more", "aria-label": a.phrase + " ni o'chirish", style: "margin:0;padding:6px 12px", onclick: () => cmDelete(a)}, "🗑")))) :
+      el("div", {class: "hint", style: "margin-top:8px"}, "Hali hech narsa o'rgatilmagan. Pastdagi tekshiruvda noma'lum qatorni «🎓 O'rgatish» bilan qo'shing.")) : null);
+}
 function cmView() {
   const C = S.cm, I = C.items;
-  const ico = {ok: "✅", maybe: "❓", none: "❌", noqty: "⚠️"};
+  const ico = {ok: "✅", maybe: "❓", none: "❌", noqty: "⚠️", bad: "⚠️"};
   const cnt = k => I ? I.filter(i => i.status === k).length : 0;
   return [
     el("div", {class: "card"},
       el("div", {style: "font-weight:800"}, "💬 Izoh tekshiruvi"),
-      el("div", {class: "hint", style: "margin:4px 0 8px"}, "Tochka izohini shu yerga qo'ying — bot har qatorni MoySklad mahsuloti bilan solishtiradi. Hech narsa yaratilmaydi."),
+      el("div", {class: "hint", style: "margin:4px 0 8px"}, "Tochka izohini shu yerga qo'ying — bot har qatorni tekshiradi. Tushunmagan qatorni «🎓 O'rgatish» bilan bir marta o'rgating: keyingi zakazlarda bot o'zi qo'shadi. Hech narsa yaratilmaydi."),
       el("textarea", {rows: 7, "data-k": "cmtext", placeholder: "Кола 0.5 24шт\nГарила 1 блок\nБодринг 1 кг", style: "width:100%;box-sizing:border-box", oninput: e => { C.text = e.target.value; }}, C.text),
-      el("button", {class: "more", style: "margin:8px 0 0;width:100%;background:var(--coral);color:#fff", disabled: C.busy, onclick: cmCheck}, C.busy ? "Tekshirilmoqda..." : "Tekshirish")),
-    I ? el("div", {class: "card", style: "background:var(--navy);color:var(--cream)"},
-      el("b", {}, `✅ ${cnt("ok")} topildi · ❓ ${cnt("maybe")} aniq emas · ❌ ${cnt("none") + cnt("noqty")} topilmadi`)) : null,
-    I ? I.map(i => el("div", {class: "card", style: "padding:12px"},
+      el("button", {class: "more", id: "cmcheck", style: "margin:8px 0 0;width:100%;background:var(--coral);color:#fff", disabled: C.busy, onclick: cmCheck}, C.busy ? "Tekshirilmoqda..." : "Tekshirish")),
+    I ? el("div", {class: "card", style: "background:var(--navy);color:var(--on-navy)"},
+      el("b", {}, `✅ ${cnt("ok")} topildi · ❓ ${cnt("maybe")} aniq emas · ❌ ${cnt("none") + cnt("noqty") + cnt("bad")} topilmadi`)) : null,
+    I ? I.map(i => el("div", {class: "card cmitem", style: "padding:12px"},
       el("div", {style: "display:flex;justify-content:space-between;gap:8px"},
         el("div", {style: "font-weight:800"}, (ico[i.status] || "") + " " + i.raw),
-        el("div", {class: "hint"}, i.qty ? `${i.qty} ${i.unit}` : "")),
+        el("div", {class: "hint"}, i.qty ? `${qtyText(i.qty)} ${i.unit}` : "")),
       i.status === "noqty" ? el("div", {class: "err", style: "margin-top:6px"}, "Miqdor topilmadi") : null,
       i.status === "none" ? el("div", {class: "err", style: "margin-top:6px"}, "MoySklad'da mos mahsulot topilmadi") : null,
-      i.matches.map((m, k) => el("div", {class: "hint", style: "margin-top:6px;" + (k === 0 ? "font-weight:700" : "")},
-        (k === 0 ? "→ " : "   ") + m.name + (m.uom ? " · " + m.uom : ""))))) : null];
+      i.status === "bad" ? el("div", {class: "err", style: "margin-top:6px"}, i.error) : null,
+      i.learned && i.status === "ok" ?
+        el("div", {class: "hint", style: "margin-top:6px;font-weight:700"}, "📚 Lug'atdan: " + i.matches.map(m => m.name).join(" + ") + (i.final_qty && i.final_qty !== i.qty ? ` · ${qtyText(i.final_qty)} dona` : "")) :
+        i.matches.map((m, k) => el("div", {class: "hint", style: "margin-top:6px;" + (k === 0 ? "font-weight:700" : "")},
+          (k === 0 ? "→ " : "   ") + m.name + (m.uom ? " · " + m.uom : ""))),
+      i.stock !== null && i.stock !== undefined
+        ? el("div", {class: i.minus ? "err" : "hint", style: "margin-top:4px"}, i.minus ? `⚠️ Skladda ${i.stock} bor — minusga ketadi` : `📦 Skladda ${i.stock} bor`) : null,
+      C.teach && C.teach.raw === i.raw ? cmTeachPanel(C.teach) :
+        el("button", {class: "more cmteach", style: "margin:10px 0 0;padding:7px 14px;font-size:13px", onclick: () => cmTeach(i)}, i.learned ? "✏️ O'zgartirish" : "🎓 O'rgatish"))) : null,
+    cmListCard()];
 }
 
 function ordView() {
@@ -1858,7 +2033,7 @@ function ordView() {
           oninput: e => { D.q = e.target.value; demSearch(); }}),
         el("div", {class: "sum", style: "display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"},
           [["", "", "Hammasi"], [0, 0, "Bugun"], [6, 0, "7 kun"], [29, 0, "30 kun"]].map(([a, b, t]) =>
-            el("button", {class: "more", style: "margin:0;padding:8px 12px;width:auto" + (isPeriod(D, a, b) ? ";background:var(--navy);color:var(--cream)" : ""),
+            el("button", {class: "more", style: "margin:0;padding:8px 12px;width:auto" + (isPeriod(D, a, b) ? ";background:var(--navy);color:var(--on-navy)" : ""),
               onclick: () => { setPeriod(D, a, b); }}, t))),
         el("div", {style: "display:flex;gap:8px;align-items:center;margin-top:10px"},
           el("input", {"data-k": "dfrom", type: "date", value: D.from, style: "flex:1", oninput: e => { D.from = e.target.value; demSearch(); }}),

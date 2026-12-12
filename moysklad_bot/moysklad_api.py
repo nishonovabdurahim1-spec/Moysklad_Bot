@@ -356,9 +356,9 @@ async def search_counterparty(query: str, limit: int = 5) -> list[dict]:
     return data.get("rows", [])
 
 
-async def create_counterparty(name: str) -> dict:
-    """Yangi kontragent yaratadi (qidiruvda topilmaganda)."""
-    return await _request("POST", "/entity/counterparty", json_body={"name": name})
+async def create_counterparty(name: str, extra: dict | None = None) -> dict:
+    """Yangi kontragent yaratadi (qidiruvda topilmaganda). extra — qo'shimcha maydonlar (actualAddress, description, tags...)."""
+    return await _request("POST", "/entity/counterparty", json_body={**(extra or {}), "name": name})
 
 
 # ----------------------------------------------------------------------
@@ -435,12 +435,14 @@ async def create_document(doc_type: str, organization_id: str, store_id: str,
                           description: str = "",
                           attributes: list[dict] | None = None,
                           moment: str | None = None,
-                          state_meta: dict | None = None) -> dict:
+                          state_meta: dict | None = None,
+                          extra: dict | None = None) -> dict:
     """
     Universal hujjat yaratuvchi. moment — hujjat sanasi/soati (MoySklad vaqti, "YYYY-MM-DD HH:MM:SS"); bo'sh = hozir.
       doc_type: "supply" (kirim) | "demand" (chiqim) | "loss" (списание) | "customerorder" (zakaz pokupatelya)
       agent_id: kontragent (supply/demand/customerorder uchun majburiy, loss uchun shart emas)
       attributes: maxsus maydonlar [{"meta": attr_meta, "value": {"meta": value_meta}}]
+      extra: hujjatga qo'shimcha maydonlar (masalan {"deliveryPlannedMoment": "2026-12-14 12:00:00"})
     """
     if doc_type not in ("supply", "demand", "loss", "customerorder"):
         raise MoySkladError(f"Noma'lum hujjat turi: {doc_type}")
@@ -457,6 +459,8 @@ async def create_document(doc_type: str, organization_id: str, store_id: str,
         body["attributes"] = attributes
     if state_meta:
         body["state"] = {"meta": state_meta}
+    if extra:
+        body.update(extra)
     if doc_type in ("supply", "demand", "customerorder"):
         if not agent_id:
             raise MoySkladError("Ushbu hujjat uchun kontragent (agent) ko'rsatilishi shart.")

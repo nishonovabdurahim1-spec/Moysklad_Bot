@@ -28,7 +28,8 @@ from moysklad_api import (
     fetch_product_image,
 )
 from moysklad_api import list_documents as ms_list_documents
-from services import stock_matrix, stock_report
+import services
+from services import stock_matrix, stock_report, stock_table
 from .auth import AuthError, validate_init_data
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,10 @@ async def auth_middleware(request: web.Request, handler):
             return _err(403, "Sizda ruxsat yo'q.")
         request[USER_ID] = user["id"]
         request[USER_NAME] = _display_name(user)
-    return await handler(request)
+    resp = await handler(request)
+    if request.method != "GET" and request.path.startswith("/api/") and getattr(resp, "status", 500) < 400:
+        services.clear_stock_cache()          # hujjat/sanash/ko'chirish/otgruzkadan keyin qoldiq darrov yangilansin
+    return resp
 
 
 async def _json(request: web.Request) -> dict:
@@ -360,6 +364,15 @@ async def stock_matrix_view(request: web.Request) -> web.Response:
         return web.json_response([])
     stores = await get_catalog("store")
     return web.json_response(await stock_matrix(q, stores, limit=5))
+
+
+async def stock_table_view(request: web.Request) -> web.Response:
+    """Qoldiq jadvali: barcha mahsulotlar × omborlar (qidiruv + filtr: all/out/low). Admin uchun."""
+    flt = request.query.get("filter", "all")
+    if flt not in ("all", "out", "low"):
+        flt = "all"
+    stores = await get_catalog("store")
+    return web.json_response(await stock_table(stores[:8], request.query.get("q", "").strip()[:80], flt))
 
 
 def _parse_items(raw) -> list[dict]:
@@ -652,6 +665,7 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
         web.post("/api/counterparties", new_counterparty),
         web.get("/api/stock", stock),
         web.get("/api/stock-matrix", stock_matrix_view),
+        web.get("/api/stock-table", stock_table_view),
         web.post("/api/viloyat/read", viloyat_read),
         web.post("/api/count/preview", count_preview),
         web.post("/api/count/apply", count_apply),

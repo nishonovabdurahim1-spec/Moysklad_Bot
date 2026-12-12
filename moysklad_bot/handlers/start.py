@@ -35,6 +35,7 @@ HELP = (
     "/search — mahsulot qidirish\n"
     "/qarz — kontragent qarzdorligini yopish (to'lov hujjati bilan)\n"
     "/qarzlar — muddati o'tgan qarzdorlar (har hafta o'zi ham xabar beradi)\n"
+    "/zanjir — zanjir (Excel) zakazlari holati; Excel faylni shunchaki yuboring\n"
     "/quti — «1 quti = nechta dona» ni o'rgatish (izohdagi quti uchun)\n\n"
     "<b>Avtomatik rejim:</b>\n"
     "Shunchaki buyurtmani yuboring (matn / rasm / forward) — "
