@@ -24,6 +24,7 @@ import debt_report
 import config
 from database import init_db
 from handlers import all_routers
+from handlers.errors import on_error
 from moysklad_api import close_session
 from webapp.api import create_app
 
@@ -76,6 +77,7 @@ async def main():
     # 4) Routerlarni ulash
     for r in all_routers:
         dp.include_router(r)
+    dp.errors.register(on_error)          # kutilmagan xato bo'lsa bot indamay qolmasin
 
     if not config.WEBHOOK_SECRET:
         logger.warning("WEBHOOK_SECRET berilmagan — avto-otgruzka webhook'i ishlamaydi (Render Environment ga qo'shing).")
