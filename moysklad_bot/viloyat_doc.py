@@ -9,6 +9,7 @@ import autoship
 import config
 import database
 import moysklad_api as api
+import viloyat
 from draft_store import default_selection, get_catalog, get_payment_options
 
 
@@ -20,10 +21,10 @@ async def _pick(kind: str, keywords: list[str], user_id: int) -> dict:
     cat = await get_catalog(kind)
     label = "Tashkilot" if kind == "org" else "Ombor"
     if keywords:
-        hit = [x for x in cat if any(k in (x["name"] or "").lower() for k in keywords)]
-        if len(hit) != 1:
-            raise DocError(f"{label} topilmadi: «{'/'.join(keywords)}». Mavjud: {', '.join(x['name'] for x in cat)}")
-        return hit[0]
+        found, err = viloyat.pick_by_keywords(cat, keywords, label)
+        if err:
+            raise DocError(err)
+        return found
     org, store = await default_selection(user_id)
     chosen = org if kind == "org" else store
     if not chosen:
@@ -59,17 +60,11 @@ async def create_group(group: str, lines: list[dict], agent: dict, date_iso: str
         raise DocError("Hujjatga qo'shadigan tovar yo'q.")
     org = await _pick("org", config.VILOYAT_ORG_KEYWORDS, user_id)
     store = await _pick("store", config.VILOYAT_STORE_KEYWORDS, user_id)
-    attributes = None
-    pay = await get_payment_options("demand")
-    if pay and pay["options"]:
-        want = config.VILOYAT_PAYMENT.strip().lower()
-        opt = next((o for o in pay["options"] if o["name"].strip().lower() == want), None)
-        if opt:
-            attributes = [{"meta": pay["attr_meta"], "value": {"meta": opt["meta"]}}]
-        elif pay["required"]:
-            raise DocError(f"Тип оплаты «{config.VILOYAT_PAYMENT}» topilmadi. Mavjud: {', '.join(o['name'] for o in pay['options'])}")
+    attributes, perr = viloyat.payment_attributes(await get_payment_options("demand"))
+    if perr:
+        raise DocError(perr)
     state_meta = None
-    state = (config.VILOYAT_STATE_KOND if group == "kond" else config.VILOYAT_STATE).strip()
+    state = viloyat.state_name(group)
     if state:
         try:
             state_meta = await autoship.get_demand_state_meta(state)

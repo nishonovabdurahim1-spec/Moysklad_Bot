@@ -13,6 +13,7 @@ import time
 import uuid
 
 from aiogram import F, Router
+from aiogram.filters import BaseFilter
 from aiogram.types import CallbackQuery, Message
 
 import database
@@ -381,7 +382,7 @@ async def cb_create(callback: CallbackQuery):
 # ----------------------------------------------------------------------
 # Matnli javoblar (tovar nomi / son / kontragent) — faqat o'rgatish paytida ishlaydi
 # ----------------------------------------------------------------------
-class _Awaiting:
+class _Awaiting(BaseFilter):
     async def __call__(self, message: Message) -> bool:
         aw = _AWAIT.get(message.from_user.id) if message.from_user else None
         return bool(aw and time.time() - aw["t"] <= _AWAIT_TTL)

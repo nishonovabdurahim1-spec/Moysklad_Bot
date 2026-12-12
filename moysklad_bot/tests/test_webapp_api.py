@@ -533,3 +533,40 @@ def test_worker_notified_without_buttons(monkeypatch):
     asyncio.run(ship_api._notify(Bot(), "Yangi zakaz", "ORD1"))
     by = dict(sent)
     assert by[1] is not None and by[2] is None                    # admin — tugmalar bor, ishchi — faqat xabar
+
+
+# ---------- Qarz (💰 To'lov) ----------
+def test_debts_api(ms, monkeypatch):
+    import datetime as _dt
+    import debts
+    monkeypatch.setattr(config, "WORKER_IDS", {2})
+    AID = "aaaaaaaa-1111-2222-3333-444444444444"
+    dems = [{"id": "d1", "name": "001", "day": _dt.date.today(), "sum": 1000000, "due": 600000},
+            {"id": "d2", "name": "002", "day": _dt.date.today(), "sum": 500000, "due": 500000}]
+    calls = []
+
+    async def unpaid(agent_id): return list(dems)
+
+    async def pay(agent, alloc, doc_type="cashin", live=None):
+        calls.append((doc_type, [(d["id"], a) for d, a in alloc]))
+        return {"docs": [{"id": "P1", "name": "77", "sum": sum(a for _, a in alloc), "n": len(alloc)}],
+                "paid": sum(a for _, a in alloc), "skipped": [], "unverified": [], "live": True}
+
+    monkeypatch.setattr(debts, "unpaid_demands", unpaid)
+    monkeypatch.setattr(debts, "pay", pay)
+
+    st, info = call("GET", "/api/debts/" + AID, headers=auth(1))
+    assert st == 200 and info["count"] == 2 and info["total"] == 11000.0 and info["demands"][0]["due"] == 6000.0
+    # ishchi qarzni ko'ra olmaydi ham, to'lay olmaydi ham
+    assert call("GET", "/api/debts/" + AID, headers=auth(2))[0] == 403
+    assert call("POST", "/api/debts/pay", headers=auth(2), json={"agent_id": AID, "mode": "all", "request_id": "x"})[0] == 403
+    # summa bo'yicha: eng eskidan boshlab taqsimlanadi
+    st, out = call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": AID, "mode": "amount", "amount": "7 000", "request_id": "r1"})
+    assert st == 200 and out["paid"] == 7000.0 and calls[-1] == ("cashin", [("d1", 600000), ("d2", 100000)])
+    st, _ = call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": AID, "mode": "all", "doc_type": "paymentin", "request_id": "r2"})
+    assert st == 200 and calls[-1][0] == "paymentin" and len(calls[-1][1]) == 2
+    # noto'g'ri so'rovlar
+    for bad in ({"mode": "amount", "amount": "abc"}, {"mode": "amount", "amount": "-5"}, {"mode": 5}, {"mode": "zzz"}):
+        assert call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": AID, "request_id": "b", **bad})[0] == 400
+    assert call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": "x", "mode": "all", "request_id": "b"})[0] == 400
+    assert call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": AID, "mode": "all"})[0] == 400

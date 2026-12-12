@@ -13,8 +13,7 @@ import config
 import draft_store
 import moysklad_api as api
 from autoship import (
-    ShippingError, _cache, _id_from_href, fetch_order, fetch_positions,
-    get_org, get_store, is_airport, list_demand_states, list_new_orders, list_ship_orders, norm,
+    ShippingError, _cache, _id_from_href, fetch_order, get_org, get_store, is_airport, list_demand_states, list_new_orders, list_ship_orders, norm,
 )
 
 STATE_NEW = "Новый"

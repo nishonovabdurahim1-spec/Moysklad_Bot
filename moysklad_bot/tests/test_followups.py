@@ -4,7 +4,6 @@ from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import pytest
 
 import comment_ai
 import comment_items

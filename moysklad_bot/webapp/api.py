@@ -452,16 +452,17 @@ async def _create_doc_locked(request: web.Request, body: dict, rid: str) -> web.
                 "/".join(config.FEEDUP_ORG_KEYWORDS), ", ".join(o["name"] for o in orgs)))
         org_id = hit[0]["id"]
     if viloyat:     # viloyat: tashkilot va ombor sozlamadan (UNIGEL BIZNES / Green life Склад) — tanlash shart emas
+        import viloyat as _vil
         for kws, cat, label in ((config.VILOYAT_ORG_KEYWORDS, orgs, "Tashkilot"), (config.VILOYAT_STORE_KEYWORDS, stores, "Ombor")):
             if not kws:
                 continue
-            hit = [x for x in cat if any(k in (x["name"] or "").lower() for k in kws)]
-            if len(hit) != 1:
-                return _err(400, "Viloyat uchun %s topilmadi: «%s». Mavjud: %s" % (label.lower(), "/".join(kws), ", ".join(x["name"] for x in cat)))
+            found, err = _vil.pick_by_keywords(cat, kws, label)
+            if err:
+                return _err(400, "Viloyat uchun " + err[0].lower() + err[1:])
             if cat is orgs:
-                org_id = hit[0]["id"]
+                org_id = found["id"]
             else:
-                store_id = hit[0]["id"]
+                store_id = found["id"]
     if org_id not in {o["id"] for o in orgs}:
         return _err(400, "Tashkilotni tanlang.")
     if store_id not in {s["id"] for s in stores}:
@@ -475,13 +476,10 @@ async def _create_doc_locked(request: web.Request, body: dict, rid: str) -> web.
     if pay and pay["options"]:
         pid = body.get("payment_id")
         if viloyat:     # viloyat: to'lov turi sozlamadan; topilmasa va majburiy bo'lmasa — o'tkazib yuboriladi
-            want = config.VILOYAT_PAYMENT.strip().lower()
-            opt = next((o for o in pay["options"] if o["name"].strip().lower() == want), None)
-            if opt:
-                attributes = [{"meta": pay["attr_meta"], "value": {"meta": opt["meta"]}}]
-            elif pay["required"]:
-                return _err(400, "Тип оплаты «%s» topilmadi. Mavjud: %s" % (
-                    config.VILOYAT_PAYMENT, ", ".join(o["name"] for o in pay["options"])))
+            import viloyat as _vil
+            attributes, perr = _vil.payment_attributes(pay)
+            if perr:
+                return _err(400, perr)
         elif quick:       # Feed Up: to'lov turi doim «Перечисление»
             want = config.FEEDUP_PAYMENT.strip().lower()
             opt = next((o for o in pay["options"] if o["name"].strip().lower() == want), None)
@@ -506,7 +504,8 @@ async def _create_doc_locked(request: web.Request, body: dict, rid: str) -> web.
     state_name = str(body.get("state_name") or "").strip()
     if viloyat:
         import autoship
-        vstate = (config.VILOYAT_STATE_KOND if body.get("vgroup") == "kond" else config.VILOYAT_STATE).strip()
+        import viloyat as _vil
+        vstate = _vil.state_name(body.get("vgroup"))
         if vstate:
             try:
                 state_meta = await autoship.get_demand_state_meta(vstate)

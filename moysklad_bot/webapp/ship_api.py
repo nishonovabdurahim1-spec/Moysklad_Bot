@@ -76,7 +76,7 @@ async def orders(request: web.Request) -> web.Response:
 
 async def feedup_parse(request: web.Request) -> web.Response:
     import feedup
-    body = await request.json() if request.can_read_body else {}
+    body = await _json(request) if request.can_read_body else {}
     text = str(body.get("text") or "")[:4000]
     if not text.strip():
         return web.json_response({"ok": False, "error": "Matn bo'sh."}, status=400)
@@ -86,7 +86,7 @@ async def feedup_parse(request: web.Request) -> web.Response:
 async def comment_check(request: web.Request) -> web.Response:
     """Izoh matnini qatorlarga ajratib, har birini MoySklad mahsulotiga moslaydi (hech narsa yaratmaydi)."""
     import comment_items
-    text = str((await request.json()).get("text") or "")[:4000]
+    text = str((await _json(request)).get("text") or "")[:4000]
     if not text.strip():
         return _err(400, "Matn bo'sh.")
     store_id = None
@@ -108,7 +108,7 @@ async def comment_alias_save(request: web.Request) -> web.Response:
     """Izoh lug'atiga so'z qo'shadi/yangilaydi: {phrase, product («;» bilan bir nechta), per}. Mahsulot MoySklad'da bo'lishi shart."""
     import comment_alias
     import database
-    body = await request.json() if request.can_read_body else {}
+    body = await _json(request) if request.can_read_body else {}
     phrase = " ".join(str(body.get("phrase") or "").split())[:120]
     key = comment_alias.key(phrase)
     names = comment_alias.split_products(str(body.get("product") or ""))[:10]
@@ -146,7 +146,7 @@ async def standards_list(request: web.Request) -> web.Response:
 
 async def standards_save(request: web.Request) -> web.Response:
     import standards
-    body = await request.json()
+    body = await _json(request)
     name = str(body.get("name") or "").strip()[:200]
     try:
         step = float(body.get("step"))
@@ -170,7 +170,7 @@ async def standards_check(request: web.Request) -> web.Response:
 async def standards_rename(request: web.Request) -> web.Response:
     """Standart nomini MoySklad'dagi to'g'ri nomga almashtiradi (qadam va boshqa sozlamalar saqlanadi)."""
     import standards
-    body = await request.json()
+    body = await _json(request)
     old, new = str(body.get("old") or "").strip(), str(body.get("new") or "").strip()[:200]
     cur = next((x for x in standards.load() if x["name"] == old), None)
     if not cur or not new:
@@ -202,7 +202,7 @@ async def feedup_agents(request: web.Request) -> web.Response:
 
 async def abarot(request: web.Request) -> web.Response:
     import abarot as ab
-    from datetime import date as _date, datetime as _dt, timedelta as _td
+    from datetime import datetime as _dt, timedelta as _td
     raw = request.query.get("date")
     try:
         day = _dt.strptime(raw, "%Y-%m-%d").date() if raw else (_dt.utcnow() + _td(hours=5, minutes=0)).date()
@@ -405,6 +405,78 @@ async def customer_detail(request: web.Request) -> web.Response:
 
 
 # ----------------------------------------------------------------------
+# Qarz: kontragent qarzdorligi va to'lov hujjati bilan yopish (faqat admin)
+# ----------------------------------------------------------------------
+def _som(kop) -> float:
+    return round((kop or 0) / 100, 2)
+
+
+async def debts_info(request: web.Request) -> web.Response:
+    import debts
+    aid = _order_id(request)
+    dems = await debts.unpaid_demands(aid)
+    return web.json_response({
+        "live": config.DEBT_LIVE, "count": len(dems), "total": _som(sum(d["due"] for d in dems)),
+        "ages": [{"label": lbl, "n": n, "sum": _som(sm)} for lbl, n, sm in debts.age_summary(dems)],
+        "demands": [{"id": d["id"], "name": d["name"], "day": d["day"].isoformat() if d["day"] else "", "due": _som(d["due"])} for d in dems[:200]],
+    })
+
+
+_PAID: dict[str, tuple[float, dict]] = {}          # request_id -> (vaqt, natija): ikki marta bosilsa to'lov takrorlanmasin
+_PAYING: set[str] = set()
+
+
+async def debts_pay(request: web.Request) -> web.Response:
+    import debts
+    body = await _json(request)
+    rid = str(body.get("request_id") or "")
+    aid = str(body.get("agent_id") or "")
+    if not rid or not _ID_RE.fullmatch(aid):
+        return _err(400, "So'rov to'liq emas.")
+    now = time.time()
+    for k in [k for k, (t, _) in _PAID.items() if now - t > 3600]:
+        del _PAID[k]
+    if rid in _PAID:
+        return web.json_response(_PAID[rid][1])
+    if rid in _PAYING:
+        return _err(409, "To'lov yaratilmoqda, kuting...")
+    doc_type = str(body.get("doc_type") or "cashin")
+    mode = body.get("mode")
+    _PAYING.add(rid)
+    try:
+        dems = await debts.unpaid_demands(aid)
+        if mode == "amount":
+            try:
+                amount = int(round(float(str(body.get("amount")).replace(" ", "").replace(",", ".")) * 100))
+            except (TypeError, ValueError, OverflowError):
+                return _err(400, "Summa noto'g'ri.")
+            if amount <= 0:
+                return _err(400, "Summa noto'g'ri.")
+            alloc = debts.allocate(dems, amount)
+        elif mode == "all":
+            alloc = debts.select_recent(dems, None)
+        elif isinstance(mode, int) and not isinstance(mode, bool) and mode in (1, 3, 6, 12):
+            alloc = debts.select_recent(dems, mode)
+        else:
+            return _err(400, "To'lov usuli noto'g'ri.")
+        if not alloc:
+            return _err(400, "Yopiladigan nakladnoy topilmadi.")
+        try:
+            res = await debts.pay({"meta": api.make_meta("counterparty", aid)["meta"]}, alloc, doc_type)
+        except debts.DebtError as e:
+            return _err(400, str(e))
+        out = {"live": res["live"], "paid": _som(res["paid"]), "planned": res.get("planned", len(alloc)),
+               "docs": [{"name": d["name"], "sum": _som(d["sum"]), "n": d["n"]} for d in res["docs"]],
+               "skipped": res["skipped"], "unverified": res["unverified"]}
+        if res["live"]:
+            database.log(request[USER_ID], "debt_pay", {"agent": aid, "paid": out["paid"], "docs": [d["name"] for d in out["docs"]]})
+            _PAID[rid] = (now, out)
+        return web.json_response(out)
+    finally:
+        _PAYING.discard(rid)
+
+
+# ----------------------------------------------------------------------
 # MoySklad webhook
 # ----------------------------------------------------------------------
 async def _notify(bot, text: str, order_id: str | None = None) -> None:
@@ -598,7 +670,7 @@ async def ms_webhook(request: web.Request) -> web.Response:
 # ----------------------------------------------------------------------
 async def vil_parse(request: web.Request) -> web.Response:
     import viloyat
-    body = await request.json()
+    body = await _json(request)
     text = str(body.get("text") or "")[:6000]
     branch = str(body.get("branch") or "")[:200]
     picks = body.get("picks") if isinstance(body.get("picks"), dict) else None
@@ -619,7 +691,7 @@ async def vil_list(request: web.Request) -> web.Response:
 
 async def vil_item_save(request: web.Request) -> web.Response:
     import viloyat
-    body = await request.json()
+    body = await _json(request)
     alias = " ".join(str(body.get("alias") or "").split())[:120]
     product = ";".join(p.strip() for p in str(body.get("product") or "").split(";") if p.strip())[:400]
     try:
@@ -650,7 +722,7 @@ async def vil_item_delete(request: web.Request) -> web.Response:
 
 
 async def vil_branch_save(request: web.Request) -> web.Response:
-    body = await request.json()
+    body = await _json(request)
     alias = " ".join(str(body.get("alias") or "").split())[:120]
     if not alias:
         return _err(400, "Filial nomi kerak.")
@@ -722,5 +794,7 @@ def register(app: web.Application) -> None:
         web.get("/api/summary", summary),
         web.get("/api/customers", customers_list),
         web.get("/api/customers/{id}", customer_detail),
+        web.get("/api/debts/{id}", debts_info),
+        web.post("/api/debts/pay", debts_pay),
         web.post("/ms-webhook", ms_webhook),
     ])

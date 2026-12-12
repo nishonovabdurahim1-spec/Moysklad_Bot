@@ -13,7 +13,7 @@ import time
 import uuid
 
 from aiogram import F, Router
-from aiogram.filters import Command, CommandObject
+from aiogram.filters import BaseFilter, Command, CommandObject
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -386,7 +386,7 @@ async def cb_debtor(callback: CallbackQuery):
 # ----------------------------------------------------------------------
 # Matnli javoblar: kontragent nomi / summa
 # ----------------------------------------------------------------------
-class _Awaiting:
+class _Awaiting(BaseFilter):
     async def __call__(self, message: Message) -> bool:
         aw = _QA.get(message.from_user.id) if message.from_user else None
         return bool(aw and time.time() - aw["t"] <= _TTL)

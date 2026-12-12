@@ -476,12 +476,12 @@ async def create_document(doc_type: str, organization_id: str, store_id: str,
                           extra: dict | None = None) -> dict:
     """
     Universal hujjat yaratuvchi. moment — hujjat sanasi/soati (MoySklad vaqti, "YYYY-MM-DD HH:MM:SS"); bo'sh = hozir.
-      doc_type: "supply" (kirim) | "demand" (chiqim) | "loss" (списание) | "customerorder" (zakaz pokupatelya)
+      doc_type: "supply" (kirim) | "demand" (chiqim) | "loss" (списание) | "enter" (оприходование) | "customerorder" (zakaz pokupatelya)
       agent_id: kontragent (supply/demand/customerorder uchun majburiy, loss uchun shart emas)
       attributes: maxsus maydonlar [{"meta": attr_meta, "value": {"meta": value_meta}}]
       extra: hujjatga qo'shimcha maydonlar (masalan {"deliveryPlannedMoment": "2026-12-14 12:00:00"})
     """
-    if doc_type not in ("supply", "demand", "loss", "customerorder"):
+    if doc_type not in ("supply", "demand", "loss", "enter", "customerorder"):
         raise MoySkladError(f"Noma'lum hujjat turi: {doc_type}")
     body: dict = {
         "organization": make_meta("organization", organization_id),

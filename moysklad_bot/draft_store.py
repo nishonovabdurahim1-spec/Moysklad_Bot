@@ -2,7 +2,7 @@
 draft_store.py — hujjat qoralamalarini vaqtincha saqlash va parserdan kelgan
 ma'lumotni MoySklad obyektlariga moslashtirish.
 
-Bu router emas — faqat yordamchi mantiq. zakaz.py, manual.py va select.py ishlatadi.
+Bu router emas — faqat yordamchi mantiq. zakaz.py, manual.py va chooser.py ishlatadi.
 """
 import asyncio
 import logging

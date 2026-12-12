@@ -2405,6 +2405,56 @@ function chart(items) {
       el("span", {class: "l"}, i.label)))));
 }
 
+
+/* ---------- To'lov: mijoz qarzini to'lov hujjati bilan yopish ---------- */
+async function payOpen() {
+  const D = S.cd; D.pay = {loading: true, info: null, err: null, mode: "all", amount: "", doc: "cashin", rid: uuid(), busy: false, result: null};
+  render();
+  try { D.pay.info = await api("/api/debts/" + encodeURIComponent(D.id)); }
+  catch (e) { D.pay.err = e.message; }
+  D.pay.loading = false; render();
+}
+async function payDo() {
+  const P = S.cd.pay; if (P.busy) return;
+  const body = {agent_id: S.cd.id, doc_type: P.doc, request_id: P.rid};
+  if (P.mode === "amount") { body.mode = "amount"; body.amount = String(P.amount).replace(/\s/g, "").replace(",", "."); }
+  else body.mode = P.mode === "all" ? "all" : Number(P.mode);
+  P.busy = true; P.err = null; render();
+  try { P.result = await api("/api/debts/pay", {method: "POST", body}); P.rid = uuid(); }
+  catch (e) { P.err = e.message; P.rid = uuid(); }
+  P.busy = false; render();
+}
+function payCard() {
+  const P = S.cd.pay;
+  if (P.loading) return el("div", {class: "card"}, spinner());
+  const card = (...k) => el("div", {class: "card"}, el("h3", {}, "💰 To'lov (qarzni yopish)"), ...k);
+  if (P.err && !P.info) return card(el("div", {class: "err"}, "⚠️ " + P.err));
+  if (P.result) {
+    const r = P.result;
+    return card(el("div", {class: "hint", style: r.live ? "color:var(--ok);font-weight:700" : ""}, r.live
+        ? `✅ ${fmt(r.paid)} so'm yopildi (${r.docs.map(d => "№" + d.name).join(", ") || "—"})`
+        : `🧪 Sinov rejimi (DEBT_LIVE=0): ${fmt(r.paid)} so'm yopilardi, ${r.planned} ta nakladnoy. Hujjat yaratilmadi.`),
+      r.skipped.length ? el("div", {class: "hint"}, "O'tkazib yuborildi (allaqachon yopilgan): " + r.skipped.join(", ")) : null,
+      r.unverified.length ? el("div", {class: "err"}, "⚠️ MoySklad'da tekshiring: " + r.unverified.join(", ")) : null,
+      el("button", {class: "more", onclick: () => { S.cd.pay = null; render(); }}, "Yopish"));
+  }
+  const I = P.info;
+  if (!I.count) return card(el("div", {class: "hint", style: "color:var(--ok);font-weight:700"}, "🎉 Yopilmagan nakladnoy yo'q."));
+  const modes = [["1", "1 oy"], ["3", "3 oy"], ["6", "6 oy"], ["12", "1 yil"], ["all", "Hammasi"], ["amount", "Summa"]];
+  return card(
+    el("div", {class: "kv"}, el("span", {class: "hint"}, "Jami qarz"), el("b", {}, fmt(I.total) + " so'm · " + I.count + " ta")),
+    I.ages.map(a => el("div", {class: "kv"}, el("span", {class: "hint"}, a.label + " (" + a.n + ")"), el("b", {}, fmt(a.sum)))),
+    el("div", {class: "hint", style: "margin:8px 0 4px"}, "Qaysi qismini yopamiz? (eski nakladnoydan boshlab)"),
+    el("div", {class: "seg"}, modes.map(([k, t]) => el("button", {class: P.mode === k ? "on" : "", onclick: () => { P.mode = k; render(); }}, t))),
+    P.mode === "amount" ? el("input", {type: "text", inputmode: "decimal", placeholder: "Summa, so'm", value: P.amount,
+      oninput: e => { P.amount = e.target.value; }, style: "width:100%;margin:6px 0"}) : null,
+    el("div", {class: "seg two"}, [["cashin", "💵 Naqd"], ["paymentin", "🏦 Bank"]].map(([k, t]) =>
+      el("button", {class: P.doc === k ? "on" : "", onclick: () => { P.doc = k; render(); }}, t))),
+    I.live ? null : el("div", {class: "hint"}, "🧪 Sinov rejimi: hujjat yaratilmaydi, faqat hisoblanadi."),
+    P.err ? el("div", {class: "err"}, "⚠️ " + P.err) : null,
+    el("button", {class: "newbtn", disabled: P.busy, style: "margin-top:10px", onclick: payDo}, P.busy ? "Yuborilmoqda..." : "To'lovni yaratish ✓"));
+}
+
 function cdView() {
   const D = S.cd;
   const back = el("button", {class: "more back", onclick: () => { S.cd = null; render(); }}, "← Orqaga");
@@ -2423,6 +2473,7 @@ function cdView() {
       el("div", {class: "kv"}, el("span", {class: "hint"}, "O'rtacha oraliq"),
         el("b", {}, d.avg_gap ? `har ${fmt(d.avg_gap)} kunda` : "—"))),
     el("button", {class: "newbtn", onclick: () => newOrder({id: d.id, name: d.name})}, "＋ Shu mijozga zakaz yozish"),
+    S.role === "worker" ? null : (D.pay ? payCard() : el("button", {class: "more", style: "margin-bottom:14px", onclick: payOpen}, "💰 To'lov (qarzni yopish)")),
     el("div", {class: "stats"}, stat(7, "hafta"), stat(30, "oy"), stat(365, "yil")),
     el("div", {class: "card"}, el("h3", {}, "📅 Haftalar bo'yicha (oxirgi 8 hafta)"), chart(d.weekly)),
     el("div", {class: "card"}, el("h3", {}, "🗓️ Oylar bo'yicha (oxirgi 12 oy)"), chart(d.monthly),

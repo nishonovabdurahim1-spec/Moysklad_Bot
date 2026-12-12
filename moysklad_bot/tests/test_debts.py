@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 import config
-import database
 import debts
 import moysklad_api as api
 from handlers import qarz

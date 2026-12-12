@@ -19,6 +19,35 @@ _TTL = 600
 _cache: dict[str, tuple[float, object]] = {}
 
 
+# ----------------------------------------------------------------------
+# Viloyat nakladnoyi qoidalari — Mini App (/api/documents) va chat (viloyat_doc) SHU YERDAN foydalanadi
+# ----------------------------------------------------------------------
+def pick_by_keywords(cat: list[dict], keywords: list[str], label: str) -> tuple[dict | None, str | None]:
+    """Katalogdan kalit so'z bo'yicha BITTA element: (element, None) yoki (None, xato matni)."""
+    hit = [x for x in cat if any(k in (x["name"] or "").lower() for k in keywords)]
+    if len(hit) != 1:
+        return None, "%s topilmadi: «%s». Mavjud: %s" % (label, "/".join(keywords), ", ".join(x["name"] for x in cat))
+    return hit[0], None
+
+
+def payment_attributes(pay: dict | None) -> tuple[list | None, str | None]:
+    """VILOYAT_PAYMENT bo'yicha «Тип оплаты» atributi. Topilmasa: majburiy bo'lsa xato, bo'lmasa o'tkazib yuboriladi."""
+    if not pay or not pay.get("options"):
+        return None, None
+    want = config.VILOYAT_PAYMENT.strip().lower()
+    opt = next((o for o in pay["options"] if o["name"].strip().lower() == want), None)
+    if opt:
+        return [{"meta": pay["attr_meta"], "value": {"meta": opt["meta"]}}], None
+    if pay.get("required"):
+        return None, "Тип оплаты «%s» topilmadi. Mavjud: %s" % (config.VILOYAT_PAYMENT, ", ".join(o["name"] for o in pay["options"]))
+    return None, None
+
+
+def state_name(group: str | None) -> str:
+    """Guruhga qarab otgruzka holati: konditor — VILOYAT_STATE_KOND, qolgani — VILOYAT_STATE (bo'sh = o'zgartirilmaydi)."""
+    return (config.VILOYAT_STATE_KOND if group == "kond" else config.VILOYAT_STATE).strip()
+
+
 def clear_cache() -> None:
     _cache.clear()
 

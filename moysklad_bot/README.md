@@ -44,12 +44,14 @@ moysklad_bot/
 ├── appdata.py          # zakazlar: ro'yxat, tafsilot, holat, izoh, kunlik xulosa
 ├── customers.py        # mijozlar statistikasi: hafta / oy / yil bo'yicha buyurtmalar soni
 ├── chain_orders.py     # zanjir (Excel) zakazlari: o'qish → kontragent → zakaz → otgruzka
+├── backup.py           # bazani Telegramga zaxiralash / tiklash (BACKUP_AT)
 ├── debt_report.py      # muddati o'tgan qarzdorlar (haftalik eslatma, /qarzlar)
 ├── handlers/
 │   ├── common.py       # admin filtri, klaviaturalar, matn formatlash
 │   ├── start.py        # /start, /help, menyu
 │   ├── setup.py        # /setup — standart tashkilot/ombor
-│   ├── select.py       # tashkilot / ombor / to'lov turini tanlash
+│   ├── chooser.py      # tashkilot / ombor / to'lov turini tanlash
+│   ├── zaxira.py       # /zaxira va /tiklash — baza zaxirasi
 │   ├── manual.py       # qo'lda hujjat, /search, /stock
 │   ├── chain.py        # Excel zakaz fayli, /zanjir, «🔁 Qayta urinish»
 │   ├── quti.py         # /quti — «1 quti = nechta dona»
@@ -61,7 +63,6 @@ moysklad_bot/
 │   ├── auth.py         # Telegram initData imzosini tekshirish
 │   └── static/index.html  # ilovaning o'zi (bitta fayl, build kerak emas)
 ├── tests/              # pytest testlar (internet va haqiqiy kalitlar kerak emas)
-├── e2e/run_e2e.py      # ixtiyoriy: ilovani haqiqiy brauzerda sinash (Playwright)
 ├── requirements.txt
 ├── requirements-dev.txt
 └── .env.example
@@ -151,6 +152,11 @@ Ikkalasida ham turi bo'yicha filtr va «Yana yuklash» bor.
 > shuning uchun bot qayta ishga tushganda yoki yangilanganda bu tarix tozalanadi. Doimiy saqlash kerak bo'lsa —
 > pullik disk yoki tashqi baza (masalan Supabase) ulanadi. «MoySklad» tarixi MoySklad'ning o'zidan olinadi,
 > shuning uchun yo'qolmaydi.
+>
+> 💾 **Zaxira (muhim!):** viloyat lug'ati, filiallar, standartlar va izoh lug'ati ham shu bazada. Shu sababli bot har kuni
+> `BACKUP_AT` (standart 03:00, Toshkent) da bazani adminlarga fayl qilib yuboradi, `/zaxira` — hoziroq yuboradi.
+> Deploy'dan keyin baza bo'sh qolsa bot o'zi eslatadi: zaxira fayliga **javob qilib `/tiklash`** yozing → «✅ Ha, tiklash».
+> Eng ishonchli yo'l — Render'da pullik **Disk** ulab, `DB_PATH=/data/bot.db` qilish.
 
 ### 🎨 Dizayn
 
@@ -162,9 +168,7 @@ Ilova yumaloq katta kartochkalar, yumshoq soyalar va pastdagi suzuvchi menyu bil
 - **Tarix** — hujjat turi belgisi, kim yaratgani va manba.
 - Hujjat yaratilganda kichik animatsiya (qulay emas bo'lsa, tizim sozlamasi bilan o'chadi).
 
-Ranglar yuqorida (`:root` blokida) bitta joyda. Haqiqiy brauzerda to'liq sinash (ixtiyoriy):
-`pip install playwright && playwright install chromium && python e2e/run_e2e.py`.
-
+Ranglar yuqorida (`:root` blokida) bitta joyda. 
 ### ⚡ Tezlik (nega ilova tez ochiladi)
 
 - **Parallel so'rovlar:** ilova ochilganda tashkilot, ombor va to'lov turlari MoySklad'dan bir vaqtda olinadi (oldin ketma-ket 8 tagacha so'rov edi).
@@ -265,8 +269,6 @@ python -m pytest
 
 Testlar MoySklad, Claude va Telegram'ni soxta (mock) qiladi — internet va kalit kerak emas.
 
-Ilovani haqiqiy brauzerda sinash (ixtiyoriy): `pip install playwright && playwright install chromium && python e2e/run_e2e.py`
-
 ---
 
 ## 🔒 Xavfsizlik
@@ -299,7 +301,9 @@ MoySklad'da kontragent kartochkasiga «Тип цен» ni belgilang va mahsulotl
 botdagi **«🔁 Qayta urinish»** tugmasini bosing (faylni qayta yuborish shart emas). `/zanjir` — kutayotgan va oxirgi zakazlar,
 «Hammasini qayta urinish» tugmasi bilan hammasini birdan ishga tushirish mumkin.
 
-**ZIP:** ko'p zakaz faylini bitta ZIP qilib yuborish mumkin (60 tagacha .xls/.xlsx, 50 MB gacha): bot hammasini ketma-ket ishlaydi va oxirida bitta umumiy xabar beradi; buzilgan yoki takror fayl qolganlarini to'xtatmaydi.
+**Qoldiq tenglashtirish (`/ostatka`):** «ОСТАТОК ...» sarlavhali ro'yxatni (`Клубника-34 дона`; sarlavhalar BOSH HARFDA) matn qilib yuboring. Bot MoySklad mahsulotlariga moslaydi, standart ombordagi qoldiq bilan solishtirib **reja ko'rsatadi** (hech narsa o'zgarmaydi). «✅ Tenglashtirish» bosilgach: ro'yxatdagi son ombordagidan kam bo'lsa — списание, ko'p bo'lsa — оприходование yaratiladi. Aniq emas/topilmagan/miqdorsiz qatorlar alohida ko'rsatiladi; «🧪 Sinab ko'rish» hujjat yaratmaydi.
+>
+> **ZIP:** ko'p zakaz faylini bitta ZIP qilib yuborish mumkin (60 tagacha .xls/.xlsx, 50 MB gacha): bot hammasini ketma-ket ishlaydi va oxirida bitta umumiy xabar beradi; buzilgan yoki takror fayl qolganlarini to'xtatmaydi.
 >
 > **Mahsulot topish:** eslab qolingan moslik → shtrixkod → SKU → nom (brend so'zi, masalan «UNIGEL», farqi hisobga olinmaydi: «UNIGEL ПТИЧЬЕ МОЛОКО БАНАН 160 ГР.» = «Птичье молоко Банан 160 гр.»). Nom bo'yicha topilsa shtrixkod eslab qolinadi — keyingi zakazlar (boshqa filiallar ham) darrov topadi. Bir nechta nomzod bo'lsa yoki ta'm/og'irlik farq qilsa — taxmin qilinmaydi.
 >
@@ -311,3 +315,18 @@ otgruzka xato bersa zakaz saqlanadi va qayta urinishda takror ochilmaydi. Qoldig
 **Sozlama:** `CHAIN_AUTO_SHIP=0` — faqat zakaz ochiladi, otgruzka qo'lda (standart `1`).
 Kod: `chain_orders.py` (mantiq), `handlers/chain.py` (Telegram), testlar: `tests/test_chain_orders.py`.
 Eski `.xls` uchun `xlrd`, `.xlsx` uchun `openpyxl` kerak (`requirements.txt` da bor).
+
+
+---
+
+## 👷 Ishchilar (WORKER_IDS)
+
+`WORKER_IDS` (vergul bilan) — faqat **Viloyat** nakladnoyi yozadigan ishchilar. Ular Mini App'da Viloyat, Otgruzka va Abarotni
+ko'radi, lekin zakaz/otgruzkani o'zgartira olmaydi (server 403 qaytaradi). Telegramda zakaz xabarlari tugmasiz keladi.
+Viloyat sozlamalari: `VILOYAT_PRICE_TYPE`, `VILOYAT_PAYMENT`, `VILOYAT_STATE`, `VILOYAT_STATE_KOND`, `VILOYAT_ORG_KEYWORDS`, `VILOYAT_STORE_KEYWORDS`.
+
+## 💰 Mini App: qarzni yopish
+
+Mijoz → mijoz sahifasi → **«💰 To'lov (qarzni yopish)»**: jami qarz va eski-yangi bo'yicha taqsimot ko'rinadi; 1/3/6 oy, 1 yil, hammasi yoki aniq summa
+tanlanadi (eng eski nakladnoydan boshlab yopiladi), naqd (Приходный ордер) yoki bank (Входящий платёж). Faqat adminlar. `DEBT_LIVE=0` — sinov: hujjat yaratilmaydi.
+Viloyat qoidalari (tashkilot, ombor, to'lov turi, holat) endi bitta joyda — `viloyat.py` (Mini App ham, chat ham shundan foydalanadi).

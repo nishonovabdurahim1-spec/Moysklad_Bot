@@ -150,7 +150,6 @@ def test_mark_order_done_failure_does_not_raise(monkeypatch):
 
 
 def test_shipment_summary_and_telegram_update(monkeypatch):
-    from types import SimpleNamespace
 
     import handlers.ship_cb as cb
 

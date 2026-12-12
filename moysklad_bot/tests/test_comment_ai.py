@@ -2,11 +2,10 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from tests.ms_fake import FakeMS, install, make_order, meta, ROW, BASE
+from tests.ms_fake import FakeMS, install, make_order, meta, ROW
 import ai
 import autoship
 import comment_ai
-import comment_items
 import config
 import moysklad_api as api
 
