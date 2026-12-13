@@ -685,7 +685,7 @@ async def vil_list(request: web.Request) -> web.Response:
     import viloyat
     viloyat.ensure_seed()
     viloyat._migrate_groups()
-    return web.json_response({"items": database.vil_items_all(), "branches": database.vil_branches_all(),
+    return web.json_response({"items": [{**x, "grp": viloyat.group_of_products(x["product"])} for x in database.vil_items_all()], "branches": database.vil_branches_all(),
                               "price_type": config.VILOYAT_PRICE_TYPE})
 
 

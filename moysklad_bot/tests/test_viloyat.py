@@ -116,19 +116,22 @@ def test_check_items():
     assert "БОШ" not in {i["alias"] for i in asyncio.run(viloyat.check_items())}      # yozilmaganlar tekshirilmaydi
 
 
-def test_groups_konditor_and_override():
-    assert viloyat.guess_group("ЖЭМ КЛУБНИКА") == "kond" and viloyat.guess_group("ЧИЗКЕЙК") == "kond" and viloyat.guess_group("СМЕС ВАН") == "vil"
-    database.vil_item_set("ЖЭМ КЛУБНИКА", "Смесь Ванильный", 1, None, None, "kond")
-    r = run("ЗОМИН", "СМЕС ВАН 2\nЖЭМ КЛУБНИКА 3")
-    assert [l["grp"] for l in r["lines"]] == ["vil", "kond"]
-    assert r["totals"] == {"vil": 60000, "kond": 90000}
-    r = run("ЗОМИН", "СМЕС ВАН 2\nЖЭМ КЛУБНИКА 3", groups={"СМЕС ВАН 2": "kond"})        # konditorga oddiy tovar ham berish mumkin
+def test_groups_only_listed_products_are_konditor(monkeypatch):
+    """Konditor — faqat config.VILOYAT_KOND_PRODUCTS dagi to'liq MoySklad nomi; qolgan hamma narsa (jem/topping ham) — viloyat."""
+    import config
+    assert config.VILOYAT_KOND_PRODUCTS == ["Чизкейк (12-шт.)"]
+    assert viloyat.is_kond_product("Чизкейк (12-шт.)") and viloyat.is_kond_product("  чизкейк (12-шт.) ")
+    assert not viloyat.is_kond_product("Чизкейк (6-шт.)") and not viloyat.is_kond_product("Топпинг Мондо")
+    assert viloyat.group_of_products("Чизкейк (12-шт.)") == "kond" and viloyat.group_of_products("Смесь Ванильный") == "vil"
+    assert viloyat.group_of_products("Смесь Ванильный;Чизкейк (12-шт.)") == "kond"       # ro'yxatda bittasi bo'lsa ham
+    monkeypatch.setattr(config, "VILOYAT_KOND_PRODUCTS", ["Смесь Шоколадный"])
+    database.vil_item_set("ЖЭМ КЛУБНИКА", "Смесь Ванильный", 1, None, None, "kond")      # eski belgi (grp='kond') endi hisobga olinmaydi
+    r = run("ЗОМИН", "СМЕС ВАН 2\nСМЕС ШОК 3\nЖЭМ КЛУБНИКА 1")
+    assert [l["grp"] for l in r["lines"]] == ["kond", "kond", "kond"]            # yuk xati BITTA nakladnoy: bitta konditor tovari bor -> hammasi konditor
+    assert r["totals"] == {"vil": 0, "kond": 183000}
+    r = run("ЗОМИН", "СМЕС ВАН 2\nЖЭМ КЛУБНИКА 1")                               # konditor tovari yo'q -> hammasi viloyat (jem ham)
+    assert [l["grp"] for l in r["lines"]] == ["vil", "vil"] and r["totals"]["kond"] == 0
+    r = run("ЗОМИН", "СМЕС ВАН 2\nСМЕС ШОК 3", groups={"СМЕС ВАН 2": "kond"})          # qo'lda tanlash baribir ishlaydi
     assert [l["grp"] for l in r["lines"]] == ["kond", "kond"] and r["totals"]["vil"] == 0
-
-
-def test_migrate_assigns_groups_once():
-    database.vil_item_add_missing("ТОРТ ОПЕРА", "X", 1, None)
-    database.vil_item_add_missing("НОН КИЧ", "Y", 1, None)
-    viloyat._migrate_groups()
-    g = {i["alias"]: i["grp"] for i in database.vil_items_all()}
-    assert g["ТОРТ ОПЕРА"] == "kond" and g["НОН КИЧ"] == "vil"
+    r = run("ЗОМИН", "СМЕС ШОК 3", groups={"СМЕС ШОК 3": "vil"})
+    assert r["lines"][0]["grp"] == "vil"

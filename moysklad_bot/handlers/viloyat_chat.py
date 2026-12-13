@@ -42,6 +42,24 @@ def _n(x) -> str:
     return str(int(x)) if x.is_integer() else f"{x:,.2f}".rstrip("0").rstrip(".")
 
 
+def _doc_card(group: str, d: dict) -> str:
+    """Yaratilgan nakladnoy haqida to'liq ma'lumot: raqam, sana, tashkilot, ombor, holat, to'lov, tovarlar."""
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone(timedelta(hours=5))).strftime("%d.%m.%Y")
+    out = [f"✅ <b>№ {esc(d['name'])}</b>" + (" — 🍰 konditor" if group == "kond" else "")]
+    if d.get("date"):
+        out.append(f"📅 {esc(d['date'])}" + ("" if d["date"].startswith(today) else f"  ⚠️ bugun emas (bugun {today}) — yuk xatidagi sana"))
+    if d.get("org") or d.get("store"):
+        out.append(f"🏢 {esc(d.get('org', ''))} · 📦 {esc(d.get('store', ''))}")
+    if d.get("state") or d.get("payment"):
+        out.append("🏷 " + " · ".join(esc(x) for x in (d.get("state"), d.get("payment")) if x))
+    for it in d.get("items", []):
+        out.append(f"• {esc(it['name'])} — {_n(it['qty'])} × {_n(it['price'])} = {_n(it['sum'])}")
+    out.append(f"💰 Jami: <b>{_n(d['sum'])}</b> so'm ({d['n']} qator)")
+    out.append("🔎 MoySklad'da qidirish: raqami yoki kontragent nomi bo'yicha.")
+    return "\n".join(out)
+
+
 def _name_of(raw: str) -> str:
     ln = feedup.parse_lines(raw)
     return ln[0]["name"] if ln else raw
@@ -289,7 +307,7 @@ async def cb_product(callback: CallbackQuery):
 def _save_alias(alias: str, product: str, per: float) -> None:
     old = next((a for a in database.vil_items_all() if viloyat.key(a["alias"]) == viloyat.key(alias)), None)
     database.vil_item_set(old["alias"] if old else alias, product, per, old["price"] if old else None,
-                          old.get("note") if old else None, (old.get("grp") if old else "") or viloyat.guess_group(alias))
+                          old.get("note") if old else None, viloyat.group_of_products(product))
     viloyat.clear_cache()
 
 
@@ -367,8 +385,7 @@ async def cb_create(callback: CallbackQuery):
                 errors.append(f"{'Konditor' if g == 'kond' else 'Oddiy'} tovarlar: {e}")
     finally:
         s["busy"] = False
-    lines_out = [f"✅ <b>{esc(d['name'])}</b> — {d['n']} qator, {_n(d['sum'])} so'm" + (" (konditor)" if g == "kond" else "")
-                 for g, d in s["done"].items()]
+    lines_out = [_doc_card(g, d) for g, d in s["done"].items()]
     if errors:
         lines_out += ["", "❌ Yaratilmadi:"] + [f"• {esc(e)}" for e in errors] + ["", "Qayta bosib urinib ko'rishingiz mumkin (yaratilgani takrorlanmaydi)."]
         text, kb = await _view(sid, callback.from_user.id)
@@ -376,7 +393,7 @@ async def cb_create(callback: CallbackQuery):
         await safe_edit(callback.message, text, kb)
         return
     _SESS.pop(sid, None)
-    await safe_edit(callback.message, "🎉 <b>Nakladnoy yaratildi!</b>\n🏪 " + esc(res["agent"]["name"]) + "\n" + "\n".join(lines_out))
+    await safe_edit(callback.message, "🎉 <b>Nakladnoy yaratildi!</b>\n🏪 " + esc(res["agent"]["name"]) + "\n\n" + "\n\n".join(lines_out))
 
 
 # ----------------------------------------------------------------------

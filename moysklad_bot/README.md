@@ -336,3 +336,9 @@ Viloyat qoidalari (tashkilot, ombor, to'lov turi, holat) endi bitta joyda — `v
 Ostatka ro'yxatini yuborgach reja xabarida «📅 Hujjat sanasi» ko'rinadi. Standart — hozirgi vaqt. Kechagi ro'yxat bo'lsa
 «📅 Kechagi sana bilan» tugmasini bosing yoki ro'yxat sarlavhasiga sana yozing («ОСТАТОК 12.12» yoki «ОСТАТОК кеча»):
 списание/оприходование hujjatlari shu kunning 23:59 (Toshkent) vaqti bilan yaratiladi. Farq hozirgi qoldiqqa qarab hisoblanadi.
+
+## 🍰 Viloyat: bitta yuk xati = bitta nakladnoy
+
+Yuk xatida `VILOYAT_KOND_PRODUCTS` dagi tovar (standart: «Чизкейк (12-шт.)») bo'lsa — butun xat bitta **konditor** nakladnoyi («Не оплачено»).
+Bo'lmasa — butun xat bitta **viloyat** nakladnoyi («Вилоят»). Ro'yxatga faqat nakladnoyni konditorga aylantiradigan tovarlarni yozing
+(jem, topping kabilarni YOZMANG, aks holda ular bor xat ham konditorga ketadi).

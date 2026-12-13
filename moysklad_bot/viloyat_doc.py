@@ -32,6 +32,15 @@ async def _pick(kind: str, keywords: list[str], user_id: int) -> dict:
     return chosen
 
 
+def ms_to_tashkent(moment: str | None) -> str:
+    """MoySklad vaqti ("2026-11-30 08:01:12.000", Moskva) -> Toshkent "30.11.2026 10:01". Noma'lum bo'lsa — bo'sh."""
+    try:
+        t = datetime.strptime(str(moment)[:16], "%Y-%m-%d %H:%M") + timedelta(hours=2)
+        return t.strftime("%d.%m.%Y %H:%M")
+    except (ValueError, TypeError):
+        return ""
+
+
 def _moment(date_iso: str | None) -> str | None:
     now_msk = datetime.utcnow() + timedelta(hours=3)
     if date_iso:
@@ -77,7 +86,17 @@ async def create_group(group: str, lines: list[dict], agent: dict, date_iso: str
     except (api.MoySkladError, ValueError) as e:
         raise DocError(str(e)) from e
     total = sum(p["sum"] for ln in lines for p in ln["products"])
-    out = {"id": res.get("id", ""), "name": res.get("name", "?"), "sum": round(total, 2), "n": len(lines), "group": group}
+    # MoySklad hujjatni saqlagach raqam/sanani o'zgartirgan bo'lishi mumkin (masalan eski sana) — haqiqiy holatini qayta o'qiymiz
+    real = res
+    if res.get("id"):
+        try:
+            real = await api._request("GET", f"/entity/demand/{res['id']}", params={"expand": "state"}) or res
+        except api.MoySkladError:
+            real = res
+    out = {"id": res.get("id", ""), "name": real.get("name") or res.get("name", "?"), "sum": round(total, 2), "n": len(lines), "group": group,
+           "date": ms_to_tashkent(real.get("moment") or res.get("moment")), "state": ((real.get("state") or {}).get("name") or state),
+           "org": org["name"], "store": store["name"], "payment": config.VILOYAT_PAYMENT if attributes else "",
+           "items": [{"name": p["name"], "qty": p["qty"], "price": p["price"], "sum": p["sum"]} for ln in lines for p in ln["products"]]}
     try:   # hujjat yaratilgan — tarixga yozishdagi xato foydalanuvchiga ko'rinmasin
         database.save_document(user_id, "demand", out["id"], out["name"], user_name=user_name, source="chat",
                                counterparty=agent["name"], total=total, org_name=org["name"], store_name=store["name"])

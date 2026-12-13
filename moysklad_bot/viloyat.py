@@ -52,15 +52,15 @@ def clear_cache() -> None:
     _cache.clear()
 
 
-KOND_WORDS = ("жэм", "жем", "топпинг", "топинг", "чиз", "кейк", "торт", "опера", "браун", "медовик", "сникерс", "пончик", "маффин", "прага",
-              "тарт", "рулет", "дисерт", "десерт", "капкейк", "меренга", "бисквит", "фондан", "набиу", "акосомбо", "баунти", "мистик",
-              "красний бархат", "чёрний лес", "черний лес", "пекан", "пай", "хамир", "каттафи", "шоко стакан", "чоко стакан", "карамел кейк")
+def is_kond_product(name: str) -> bool:
+    """MoySklad tovar nomi konditor ro'yxatida (config.VILOYAT_KOND_PRODUCTS) bormi — to'liq nom bo'yicha."""
+    k = key(name)
+    return any(k == key(x) for x in config.VILOYAT_KOND_PRODUCTS)
 
 
-def guess_group(alias: str) -> str:
-    """Konditor tovari taxmini (jem, topping, tort, chizkeyk...). Foydalanuvchi tahrirlab o'zgartiradi."""
-    k = key(alias)
-    return "kond" if any(w in k for w in KOND_WORDS) else "vil"
+def group_of_products(product: str | None) -> str:
+    """Lug'atdagi MoySklad nom(lar)i bo'yicha guruh: konditor tovari bo'lsa — 'kond', aks holda 'vil'."""
+    return "kond" if any(is_kond_product(p) for p in split_products(product or "")) else "vil"
 
 
 def ensure_seed() -> None:
@@ -83,13 +83,8 @@ def ensure_seed() -> None:
 
 
 def _migrate_groups() -> None:
-    """Guruhi hali belgilanmagan tovarlarga taxminiy guruh qo'yiladi (bir marta)."""
-    if database.vil_meta_get("grp") == "1":
-        return
-    for it in database.vil_items_all():
-        if not it.get("grp"):
-            database.vil_item_set_group(it["alias"], guess_group(it["alias"]))
-    database.vil_meta_set("grp", "1")
+    """Eski nom — endi guruh tovar nomidan hisoblanadi (group_of_products), bazadagi belgi ishlatilmaydi."""
+    return None
 
 
 def key(s: str) -> str:
@@ -213,7 +208,7 @@ async def preview(branch: str, text: str, picks: dict | None = None, agent_id: s
             continue
         item["alias"] = chosen
         a = by_alias[chosen]
-        g = (groups or {}).get(ln["raw"]) or a.get("grp") or "vil"
+        g = (groups or {}).get(ln["raw"]) or group_of_products(a["product"])      # qo'lda tanlash > konditor tovari > viloyat
         item["grp"] = "kond" if g == "kond" else "vil"
         if not split_products(a["product"]):
             item["status"] = "bad"
@@ -235,6 +230,12 @@ async def preview(branch: str, text: str, picks: dict | None = None, agent_id: s
             item["products"].append({"id": prod["id"], "name": prod["name"], "qty": qty, "price": price, "src": src, "sum": s,
                                      "uom": prod.get("uom", "")})
         out.append(item)
+    # Yuk xati doim BITTA nakladnoy: konditor tovari (masalan Чизкейк) bor bo'lsa hammasi konditorniki, bo'lmasa hammasi viloyatniki.
+    # Qo'lda tanlov (groups) bo'lsa — o'sha tanlov butun xatga qo'llanadi.
+    manual = {("kond" if v == "kond" else "vil") for raw, v in (groups or {}).items() if v and any(it["raw"] == raw for it in out)}
+    doc_group = ("kond" if "kond" in manual else "vil") if manual else ("kond" if any(it["grp"] == "kond" for it in out) else "vil")
+    for it in out:
+        it["grp"] = doc_group
     totals = {"vil": 0.0, "kond": 0.0}
     for it in out:
         totals[it["grp"]] += sum(p["sum"] for p in it["products"])

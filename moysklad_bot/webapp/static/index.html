@@ -1812,10 +1812,7 @@ function vilItems() {
           e.product = (e.product && e.product.trim() ? e.product.trim() + ";" : "") + p.name; if (!e.alias) e.alias = p.name; V.found = []; V.q2 = ""; render();
         }}, el("div", {class: "grow"}, el("div", {class: "name"}, p.name)), el("div", {class: "end"}, "＋")))) : null),
       !(e.product || "").trim() && e.hint ? el("button", {class: "more", style: "margin:8px 0 0;width:100%;text-align:left", onclick: () => { e.product = e.hint; render(); }}, "💡 Taklif: " + e.hint + "  (bosing)") : null,
-      el("div", {style: "margin-top:10px"}, el("div", {class: "hint"}, "Guruh (alohida nakladnoy va holat bilan yoziladi)"),
-        el("div", {class: "seg", style: "margin-top:4px"},
-          el("button", {class: e.grp !== "kond" ? "on" : "", onclick: () => { e.grp = "vil"; render(); }}, "🚚 Viloyat"),
-          el("button", {class: e.grp === "kond" ? "on" : "", onclick: () => { e.grp = "kond"; render(); }}, "🍰 Konditor"))),
+      el("div", {class: "hint", style: "margin-top:10px"}, "Yuk xati doim BITTA nakladnoy: xatda konditor tovari (masalan «Чизкейк (12-шт.)») bo'lsa — hammasi 🍰 konditor («Не оплачено»), bo'lmasa — hammasi 🚚 viloyat."),
       inp("per", "1 birlik = necha dona (ШАРИК: 3, boshqalar: 1)", "1", "decimal"),
       inp("price", "Narx (bo'sh = MoySklad «" + (V.ptype || "Вилоят") + "» narxi)", "masalan 30000", "decimal"),
       inp("note", "Izoh", ""),

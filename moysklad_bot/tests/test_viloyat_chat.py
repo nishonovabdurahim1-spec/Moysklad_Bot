@@ -170,3 +170,44 @@ def test_unknown_agent_asks_for_name(monkeypatch):
     asyncio.run(vc.on_answer(answer))
     assert vc._SESS[next(iter(vc._SESS))]["branch"] == "Зомин филиал"
     assert "Kontragent: <b>Зомин филиал</b>" in last(answer)[0]          # endi aniqlandi
+
+
+def test_doc_card_shows_full_details_and_date_warning():
+    d = {"id": "D1", "name": "19311", "sum": 2500000, "n": 1, "group": "kond", "date": "30.11.2026 10:01", "state": "Не оплачено",
+         "org": "UNIGEL BIZNES", "store": "Green life Склад", "payment": "Оплата наличными",
+         "items": [{"name": "Чизкейк", "qty": 10, "price": 250000, "sum": 2500000}]}
+    t = vc._doc_card("kond", d)
+    for part in ("№ 19311", "konditor", "30.11.2026 10:01", "bugun emas", "UNIGEL BIZNES", "Green life", "Не оплачено",
+                 "Оплата наличными", "Чизкейк — 10 × 250000 = 2500000", "Jami: <b>2500000</b>"):
+        assert part in t, part
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone(timedelta(hours=5))).strftime("%d.%m.%Y 10:00")
+    assert "bugun emas" not in vc._doc_card("vil", {**d, "date": now})
+
+
+def test_create_group_reports_real_number_from_moysklad(monkeypatch):
+    """MoySklad raqamni o'zgartirgan bo'lsa (POST javobi 19808, haqiqiy hujjat 19311) — haqiqiy raqam ko'rsatiladi."""
+    async def create(**kw):
+        return {"id": "D1", "name": "19808", "moment": "2026-11-30 08:01:00"}
+
+    async def req(method, path, **kw):
+        assert method == "GET" and path == "/entity/demand/D1"
+        return {"id": "D1", "name": "19311", "moment": "2026-11-30 08:01:00.000", "state": {"name": "Не оплачено"}}
+
+    async def cat(kind):
+        return [{"id": "o1", "name": "UNIGEL BIZNES"}] if kind == "org" else [{"id": "s1", "name": "Green life Склад"}]
+
+    async def pay(kind):
+        return None
+
+    async def state(name):
+        return {"href": "x", "type": "state"}
+    monkeypatch.setattr(api, "create_document", create)
+    monkeypatch.setattr(api, "_request", req)
+    monkeypatch.setattr(viloyat_doc, "get_catalog", cat)
+    monkeypatch.setattr(viloyat_doc, "get_payment_options", pay)
+    monkeypatch.setattr(viloyat_doc.autoship, "get_demand_state_meta", state)
+    lines = [{"alias": "ЧИЗКЕЙК", "grp": "kond", "products": [{"id": "p1", "name": "Чизкейк", "qty": 10, "price": 250000, "sum": 2500000}]}]
+    out = asyncio.run(viloyat_doc.create_group("kond", lines, {"id": "c1", "name": "Жиззах"}, "2026-11-30", 1))
+    assert out["name"] == "19311" and out["date"] == "30.11.2026 10:01" and out["state"] == "Не оплачено"
+    assert out["org"] == "UNIGEL BIZNES" and out["items"][0]["name"] == "Чизкейк"

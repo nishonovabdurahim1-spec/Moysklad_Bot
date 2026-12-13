@@ -179,6 +179,8 @@ AUTO_SHIP_AT = os.getenv("AUTO_SHIP_AT", "06:30").strip()
 VILOYAT_PRICE_TYPE = os.getenv("VILOYAT_PRICE_TYPE", "Вилоят")
 VILOYAT_PAYMENT = os.getenv("VILOYAT_PAYMENT", "Оплата наличными")
 VILOYAT_STATE = os.getenv("VILOYAT_STATE", "Вилоят")                 # oddiy viloyat tovarlari
+# Konditor hisoblanadigan tovarlar — MoySklad'dagi TO'LIQ nomi (vergul bilan). Faqat shular bor nakladnoy konditorniki, qolgani — viloyat.
+VILOYAT_KOND_PRODUCTS = [x.strip() for x in os.getenv("VILOYAT_KOND_PRODUCTS", "Чизкейк (12-шт.)").split(",") if x.strip()]
 VILOYAT_STATE_KOND = os.getenv("VILOYAT_STATE_KOND", "Не оплачено")  # konditor tovarlari (jem, topping, chizkeyk...)
 VILOYAT_ORG_KEYWORDS = [k.strip().lower() for k in os.getenv("VILOYAT_ORG_KEYWORDS", "unigel").split(",") if k.strip()]
 VILOYAT_STORE_KEYWORDS = [k.strip().lower() for k in os.getenv("VILOYAT_STORE_KEYWORDS", "green life").split(",") if k.strip()]
