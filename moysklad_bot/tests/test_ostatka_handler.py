@@ -137,3 +137,70 @@ def test_other_users_session_is_rejected():
     cb.from_user.id = 2
     run(h.cb_go(cb))
     assert "Muddati o'tdi" in cb.answer.call_args.args[0]
+
+
+# ---------- hujjat sanasi (kechagi ostatka) ----------
+def test_parse_day_and_moment():
+    from datetime import date
+    today = date(2026, 12, 13)
+    assert ss.parse_day("ОСТАТОК 12.12\nКлубника-1 дона", today) == date(2026, 12, 12)
+    assert ss.parse_day("ОСТАТОК 12.12.26\nx", today) == date(2026, 12, 12)
+    assert ss.parse_day("ОСТАТОК кеча\nx", today) == date(2026, 12, 12)
+    assert ss.parse_day("ОСТАТОК КОЛГАН НАРСАЛАР\nx", today) is None
+    assert ss.parse_day("ОСТАТОК 31.02\nx", today) is None
+    assert ss.parse_day("ОСТАТОК 15.12.2026\nx", today) is None           # kelajak sana
+    assert ss.parse_day("ОСТАТОК 31.12\nx", today) == date(2025, 12, 31)   # yil boshida o'tgan yilniki
+    assert ss.parse_day("x\ny\nОСТАТОК 12.12", today) is None             # faqat sarlavhadan
+    assert ss.day_moment(date(2026, 12, 12)) == "2026-12-12 21:59:00"    # 23:59 Toshkent = 21:59 MoySklad
+    assert ss.day_moment(None) is None
+
+
+def test_yesterday_button_creates_docs_with_yesterday_moment(monkeypatch):
+    calls = []
+
+    async def create(doc_type, org, store, items, **kw):
+        calls.append((doc_type, kw.get("moment"), kw.get("description")))
+        return {"name": "1"}
+
+    async def req(*a, **k):
+        return {}
+    monkeypatch.setattr(api, "create_document", create)
+    monkeypatch.setattr(api, "_request", req)
+    m, _ = msg(LIST)
+    run(h.on_stock_list(m))
+    sid = next(iter(h._S))
+    assert h._S[sid]["day"] is None                                       # sarlavhada sana yo'q -> bugun
+    yday = h._today() - __import__("datetime").timedelta(days=1)
+    cb = _cb(sid, f"os:day:{sid}:y")
+    cb.message = SimpleNamespace(answer=AsyncMock(), edit_reply_markup=AsyncMock())
+    run(h.cb_day(cb))
+    assert h._S[sid]["day"] == yday
+    assert "Hujjat sanasi" in cb.message.answer.call_args.args[0] and yday.strftime("%d.%m.%Y") in cb.message.answer.call_args.args[0]
+    cb.message.edit_reply_markup.assert_awaited()
+    run(h.cb_go(_cb(sid, f"os:go:{sid}:0")))
+    assert calls and all(c[1] == ss.day_moment(yday) and c[1].endswith("21:59:00") for c in calls)
+    assert all(yday.strftime("%d.%m.%Y") in c[2] for c in calls)
+
+
+def test_default_day_is_now_and_date_in_header_is_used(monkeypatch):
+    calls = []
+
+    async def create(doc_type, org, store, items, **kw):
+        calls.append(kw.get("moment"))
+        return {"name": "1"}
+
+    async def req(*a, **k):
+        return {}
+    monkeypatch.setattr(api, "create_document", create)
+    monkeypatch.setattr(api, "_request", req)
+    m, _ = msg(LIST)
+    run(h.on_stock_list(m))
+    sid = next(iter(h._S))
+    run(h.cb_go(_cb(sid, f"os:go:{sid}:0")))
+    assert calls and set(calls) == {None}                                  # sana tanlanmasa — hozirgi vaqt (avvalgidek)
+    # sarlavhada sana bo'lsa o'zi olinadi
+    h._S.clear()
+    y = h._today() - __import__("datetime").timedelta(days=1)
+    m, _ = msg(LIST.replace(LIST.splitlines()[0], LIST.splitlines()[0] + " " + y.strftime("%d.%m"), 1))
+    run(h.on_stock_list(m))
+    assert next(iter(h._S.values()))["day"] == y

@@ -7,6 +7,7 @@ Mantiq stock_sync.py da.
 import logging
 import time
 import uuid
+from datetime import date, datetime, timedelta, timezone
 
 from aiogram import F, Router
 from aiogram.filters import BaseFilter, Command
@@ -28,6 +29,14 @@ _TTL = 2 * 3600
 _S: dict[str, dict] = {}           # sid -> sessiya
 _WAIT: dict[int, float] = {}       # user_id -> /ostatka dan keyin ro'yxat kutilmoqda (vaqt)
 _WAIT_TTL = 15 * 60
+
+
+def _today() -> date:
+    return datetime.now(timezone(timedelta(hours=5))).date()      # Toshkent
+
+
+def _fmt_day(d: date | None) -> str:
+    return "bugun (hozirgi vaqt)" if d is None or d >= _today() else d.strftime("%d.%m.%Y") + ", 23:59"
 
 
 def _purge() -> None:
@@ -94,7 +103,8 @@ async def on_stock_list(message: Message):
         await safe_edit(progress, f"⚠️ MoySklad bilan ishlab bo'lmadi: {esc(e)}")
         return
     sid = uuid.uuid4().hex[:8]
-    _S[sid] = {"user": uid, "created": time.time(), "rows": rows, "stock": stock, "org": org, "store": store, "busy": False, "done": False}
+    _S[sid] = {"user": uid, "created": time.time(), "rows": rows, "stock": stock, "org": org, "store": store, "busy": False, "done": False,
+                "day": stock_sync.parse_day(message.text, _today())}
     log(uid, "ostatka_list", {"rows": len(rows), "parsed": len(parsed)})
     await _show_plan(message, progress, sid)
 
@@ -105,11 +115,32 @@ def _plan(s: dict, include_maybe: bool) -> stock_sync.Plan:
     return stock_sync.build_plan(s["rows"], s["stock"], include_maybe)
 
 
+def _kb(s: dict, sid: str, base, wide) -> InlineKeyboardBuilder:
+    kb = InlineKeyboardBuilder()
+    n = len(base.enter) + len(base.loss)
+    if n:
+        kb.button(text=f"✅ Tenglashtirish ({n} ta)", callback_data=f"os:go:{sid}:0")
+    extra = len(wide.enter) + len(wide.loss) - n
+    if extra > 0:
+        kb.button(text=f"➕ Aniq emaslar bilan ({n + extra} ta)", callback_data=f"os:go:{sid}:1")
+    if n or extra:
+        kb.button(text="🧪 Sinab ko'rish (hujjat yaratilmaydi)", callback_data=f"os:dry:{sid}")
+    yday = _today() - timedelta(days=1)
+    if s.get("day") == yday:
+        kb.button(text="📅 Bugungi sana bilan", callback_data=f"os:day:{sid}:t")
+    else:
+        kb.button(text=f"📅 Kechagi sana bilan ({yday.strftime('%d.%m')})", callback_data=f"os:day:{sid}:y")
+    kb.button(text="❌ Bekor", callback_data=f"os:x:{sid}")
+    kb.adjust(1)
+    return kb
+
+
 async def _show_plan(message: Message, progress: Message, sid: str) -> None:
     s = _S[sid]
     base, wide = _plan(s, False), _plan(s, True)
     s["include_maybe"] = False
     head = [f"📋 <b>Qoldiq rejasi</b> — ombor: <b>{esc(s['store']['name'])}</b>",
+            f"📅 Hujjat sanasi: <b>{_fmt_day(s.get('day'))}</b>",
             f"✅ o'zgaradi: {len(base.enter) + len(base.loss)} (оприходование {len(base.enter)}, списание {len(base.loss)}) · "
             f"o'zgarmaydi: {len(base.same)} · ❓ aniq emas: {len(base.maybe)} · ❌ topilmadi: {len(base.none)} · ⚠️ o'qilmadi: {len(base.skipped)}"]
     body: list[str] = []
@@ -129,17 +160,9 @@ async def _show_plan(message: Message, progress: Message, sid: str) -> None:
     if base.duplicates:
         body += ["", "♻️ Bir mahsulotga ikki qator tushdi (ikkinchisi olinmadi):"] + [f"• {esc(r.raw)}" for r in base.duplicates]
 
-    kb = InlineKeyboardBuilder()
+    kb = _kb(s, sid, base, wide)
     n = len(base.enter) + len(base.loss)
-    if n:
-        kb.button(text=f"✅ Tenglashtirish ({n} ta)", callback_data=f"os:go:{sid}:0")
     extra = len(wide.enter) + len(wide.loss) - n
-    if extra > 0:
-        kb.button(text=f"➕ Aniq emaslar bilan ({n + extra} ta)", callback_data=f"os:go:{sid}:1")
-    if n or extra:
-        kb.button(text="🧪 Sinab ko'rish (hujjat yaratilmaydi)", callback_data=f"os:dry:{sid}")
-    kb.button(text="❌ Bekor", callback_data=f"os:x:{sid}")
-    kb.adjust(1)
     if not n and not extra:
         body += ["", "ℹ️ O'zgartiradigan narsa yo'q."]
     parts = _chunks(head + body)
@@ -160,6 +183,26 @@ async def cb_cancel(callback: CallbackQuery):
     _S.pop(sid, None)
     await callback.answer("Bekor qilindi")
     await callback.message.answer("❌ Bekor qilindi. MoySklad'da hech narsa o'zgarmadi.")
+
+
+@router.callback_query(F.data.startswith("os:day:"))
+async def cb_day(callback: CallbackQuery):
+    got = _session(callback)
+    if not got:
+        await callback.answer("Muddati o'tdi, ro'yxatni qayta yuboring.", show_alert=True)
+        return
+    sid, s = got
+    if s["busy"] or s["done"]:
+        await callback.answer("Allaqachon bajarilmoqda/bajarildi.", show_alert=True)
+        return
+    s["day"] = _today() - timedelta(days=1) if callback.data.endswith(":y") else None
+    await callback.answer("Sana o'zgardi")
+    kb = _kb(s, sid, _plan(s, False), _plan(s, True))
+    try:
+        await callback.message.edit_reply_markup(reply_markup=kb.as_markup())
+    except Exception:
+        logger.debug("tugmalarni yangilab bo'lmadi", exc_info=True)
+    await callback.message.answer(f"📅 Hujjat sanasi: <b>{_fmt_day(s.get('day'))}</b>")
 
 
 @router.callback_query(F.data.startswith("os:dry:"))
@@ -190,15 +233,16 @@ async def cb_go(callback: CallbackQuery):
     await callback.answer("Hujjatlar yaratilmoqda...")
     try:
         plan = _plan(s, include_maybe)
-        comment = f"Qoldiq tenglashtirish (bot), {time.strftime('%d.%m.%Y')}"
-        res = await stock_sync.apply_plan(plan, s["org"]["id"], s["store"]["id"], comment)
+        day = s.get("day")
+        comment = f"Qoldiq tenglashtirish (bot), {(day if day and day < _today() else _today()).strftime('%d.%m.%Y')}"
+        res = await stock_sync.apply_plan(plan, s["org"]["id"], s["store"]["id"], comment, moment=stock_sync.day_moment(day))
     except Exception as e:
         logger.exception("Qoldiqni tenglashtirishda xato")
         s["busy"] = False
         await callback.message.answer(f"⚠️ Xato: {esc(type(e).__name__)}: {esc(e)}. Hujjat yaratilgan-yaratilmaganini MoySklad'da tekshiring.")
         return
     s["busy"] = False
-    lines = ["📋 <b>Qoldiq tenglashtirildi</b>"]
+    lines = ["📋 <b>Qoldiq tenglashtirildi</b> — sana: " + _fmt_day(s.get("day"))]
     if res["loss"]:
         lines.append(f"➖ Списание №{esc(res['loss'].get('name', '?'))} — {len(plan.loss)} qator")
     if res["enter"]:

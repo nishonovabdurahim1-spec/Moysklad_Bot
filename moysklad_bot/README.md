@@ -330,3 +330,9 @@ Viloyat sozlamalari: `VILOYAT_PRICE_TYPE`, `VILOYAT_PAYMENT`, `VILOYAT_STATE`, `
 Mijoz → mijoz sahifasi → **«💰 To'lov (qarzni yopish)»**: jami qarz va eski-yangi bo'yicha taqsimot ko'rinadi; 1/3/6 oy, 1 yil, hammasi yoki aniq summa
 tanlanadi (eng eski nakladnoydan boshlab yopiladi), naqd (Приходный ордер) yoki bank (Входящий платёж). Faqat adminlar. `DEBT_LIVE=0` — sinov: hujjat yaratilmaydi.
 Viloyat qoidalari (tashkilot, ombor, to'lov turi, holat) endi bitta joyda — `viloyat.py` (Mini App ham, chat ham shundan foydalanadi).
+
+## 📅 Ostatka sanasi
+
+Ostatka ro'yxatini yuborgach reja xabarida «📅 Hujjat sanasi» ko'rinadi. Standart — hozirgi vaqt. Kechagi ro'yxat bo'lsa
+«📅 Kechagi sana bilan» tugmasini bosing yoki ro'yxat sarlavhasiga sana yozing («ОСТАТОК 12.12» yoki «ОСТАТОК кеча»):
+списание/оприходование hujjatlari shu kunning 23:59 (Toshkent) vaqti bilan yaratiladi. Farq hozirgi qoldiqqa qarab hisoblanadi.

@@ -48,6 +48,46 @@ class Row:
         return None if self.qty is None or self.current is None else round(self.qty - self.current, 6)
 
 
+_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?(?!\d)")
+_YESTERDAY = re.compile(r"кеча|kecha|вчера", re.I)
+
+
+def parse_day(text: str, today=None):
+    """Ro'yxat sarlavhasidan (dastlabki 2 qator) sana: «12.12», «12.12.2026» yoki «кеча/kecha». Topilmasa None.
+    Kelajak sana yoki noto'g'ri sana — None (xato sana bilan hujjat yaratib qo'ymaslik uchun)."""
+    from datetime import date, timedelta
+    today = today or date.today()
+    head = " ".join([l.strip() for l in (text or "").splitlines() if l.strip()][:2])
+    if _YESTERDAY.search(head):
+        return today - timedelta(days=1)
+    m = _DATE_RE.search(head)
+    if not m:
+        return None
+    d, mo = int(m.group(1)), int(m.group(2))
+    y = m.group(3)
+    y = today.year if not y else (int(y) + 2000 if len(y) == 2 else int(y))
+    try:
+        day = date(y, mo, d)
+    except ValueError:
+        return None
+    if day > today:                         # «31.12» yanvarda yozilgan bo'lsa — o'tgan yil
+        try:
+            day = date(y - 1, mo, d) if not m.group(3) else None
+        except ValueError:
+            day = None
+    return day
+
+
+def day_moment(day) -> str | None:
+    """Hujjat sanasi (kun oxiri 23:59 Toshkent) -> MoySklad vaqti. day None yoki bugun bo'lsa — None (hozirgi vaqt)."""
+    from datetime import datetime, timedelta, timezone
+    if day is None:
+        return None
+    if day >= datetime.now(timezone(timedelta(hours=5))).date():
+        return None
+    return api.tashkent_to_moysklad(f"{day.isoformat()}T23:59")
+
+
 def _is_header(line: str) -> bool:
     letters = [c for c in line if c.isalpha()]
     return bool(letters) and not re.search(r"\d", line) and line.upper() == line
@@ -220,14 +260,14 @@ async def _buy_price(product_id: str) -> float:
         return 0.0
 
 
-async def apply_plan(plan: Plan, organization_id: str, store_id: str, comment: str) -> dict:
+async def apply_plan(plan: Plan, organization_id: str, store_id: str, comment: str, moment: str | None = None) -> dict:
     """Spisanie, so'ng оприходование yaratadi. Qaytaradi: {"loss": doc|None, "enter": doc|None, "errors": [str]}.
     Birinchisi yaratilib ikkinchisi xato bersa — qaysi biri yaratilgani natijada ko'rinadi (qayta yaratilmaydi)."""
     res: dict = {"loss": None, "enter": None, "errors": []}
     if plan.loss:
         items = [{"product_id": r.product_id, "quantity": -r.diff} for r in plan.loss]
         try:
-            res["loss"] = await api.create_document("loss", organization_id, store_id, items, description=comment)
+            res["loss"] = await api.create_document("loss", organization_id, store_id, items, description=comment, moment=moment)
         except api.MoySkladError as e:
             res["errors"].append(f"Списание yaratilmadi: {e}")
     if plan.enter:
@@ -235,7 +275,7 @@ async def apply_plan(plan: Plan, organization_id: str, store_id: str, comment: s
         for r in plan.enter:
             items.append({"product_id": r.product_id, "quantity": r.diff, "price": await _buy_price(r.product_id)})
         try:
-            res["enter"] = await api.create_document("enter", organization_id, store_id, items, description=comment)
+            res["enter"] = await api.create_document("enter", organization_id, store_id, items, description=comment, moment=moment)
         except api.MoySkladError as e:
             res["errors"].append(f"Оприходование yaratilmadi: {e}")
     return res
