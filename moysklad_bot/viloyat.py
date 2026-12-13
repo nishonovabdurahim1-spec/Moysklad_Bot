@@ -109,9 +109,24 @@ def _ratio(a: str, b: str) -> float:
 def match_alias(name: str, aliases: list[dict]) -> list[dict]:
     """Eng yaqin lug'at qatorlari [{alias, score}] (kamayish tartibida, ≥0.6)."""
     k = key(name)
-    ranked = sorted(({"alias": a["alias"], "score": 1.0 if key(a["alias"]) == k else round(_ratio(k, key(a["alias"])), 3)}
-                     for a in aliases), key=lambda x: -x["score"])
+    lit = _lit(name)
+    same_key = sum(1 for a in aliases if key(a["alias"]) == k)
+
+    def score(a: dict) -> float:
+        if _lit(a["alias"]) == lit:
+            return 1.0                          # harfma-harf bir xil (Э/Е ham farqlanadi) — eng ishonchli
+        ka = key(a["alias"])
+        if ka == k:
+            # normallashgach teng (ЖЕМ ~ ЖЭМ): bittagina bo'lsa aniq; bir nechta bo'lsa tanlab bo'lmaydi — foydalanuvchidan so'raladi
+            return 1.0 if same_key == 1 else 0.995
+        return round(min(_ratio(k, ka), 0.99), 3)
+    ranked = sorted(({"alias": a["alias"], "score": score(a)} for a in aliases), key=lambda x: -x["score"])
     return [c for c in ranked[:6] if c["score"] >= 0.6]
+
+
+def _lit(s: str) -> str:
+    """Harfma-harf solishtirish: faqat registr va bo'shliqlar e'tiborsiz (э/е, lotin/kirill farqi saqlanadi)."""
+    return " ".join((s or "").lower().split())
 
 
 def split_products(s: str) -> list[str]:

@@ -135,3 +135,15 @@ def test_groups_only_listed_products_are_konditor(monkeypatch):
     assert [l["grp"] for l in r["lines"]] == ["kond", "kond"] and r["totals"]["vil"] == 0
     r = run("ЗОМИН", "СМЕС ШОК 3", groups={"СМЕС ШОК 3": "vil"})
     assert r["lines"][0]["grp"] == "vil"
+
+
+def test_similar_aliases_pick_the_literal_one():
+    """«ЖЭМ ФИС.» va «ЖЕМ ФИС.» normallashgach bir xil, lekin turli tovar: yozilganiga harfma-harf mos kelgani tanlanadi."""
+    aliases = [{"alias": "ЖЕМ ФИС.", "product": "Джем фисташка"}, {"alias": "ЖЭМ ФИС.", "product": "Джем Фисташка (Сан. Себ.)"}]
+    r = viloyat.match_alias("ЖЭМ ФИС.", aliases)
+    assert r[0]["alias"] == "ЖЭМ ФИС." and r[0]["score"] == 1.0 and r[1]["score"] < 0.999
+    r = viloyat.match_alias("ЖЕМ ФИС.", aliases)
+    assert r[0]["alias"] == "ЖЕМ ФИС."
+    r = viloyat.match_alias("жэм фис", aliases)                  # ikkalasi ham bir xil yaqin -> avto tanlanmaydi (so'raladi)
+    assert r[0]["score"] < 0.999 and r[1]["score"] < 0.999 and abs(r[0]["score"] - r[1]["score"]) < 0.08
+    assert viloyat.match_alias("СМЕС ВАН.", [{"alias": "СМЕС ВАН", "product": "x"}])[0]["score"] == 1.0   # yagona bo'lsa — aniq
