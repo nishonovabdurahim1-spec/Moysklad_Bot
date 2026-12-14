@@ -211,6 +211,9 @@ DEBT_LOOKBACK_DAYS = int(os.getenv("DEBT_LOOKBACK_DAYS", "730"))     # eslatma u
 STORE_SHORT_NAMES = os.getenv("STORE_SHORT_NAMES", "green life=G.life;новый цех=Цех;сергили=Serg.").strip()
 STOCK_LOW_CELL = float(os.getenv("STOCK_LOW_CELL", "10") or 10)      # bitta omborda shundan kam qolsa — sariq
 STOCK_LOW_TOTAL = float(os.getenv("STOCK_LOW_TOTAL", "20") or 20)    # jami shundan kam qolsa — «Kam qolgan» filtri
+# Kam qolgan / tugagan tovarlar haqida kunlik eslatma (Toshkent vaqti); bo'sh = o'chiq. Istalgan payt: /kamqoldi
+STOCK_ALERT_AT = os.getenv("STOCK_ALERT_AT", "09:00").strip()
+STOCK_ALERT_OUT = os.getenv("STOCK_ALERT_OUT", "1").strip().lower() not in ("0", "false", "no", "off", "")   # 0 = «Tugagan» qismi chiqmaydi
 
 # Zanjir (masalan «Теген») Excel zakazlari: fayl yuborilsa zakaz ochiladi va avtomatik otgruzka qilinadi.
 # CHAIN_AUTO_SHIP=0 — faqat zakaz (zakaz pokupatelya) ochiladi, otgruzka qo'lda.
@@ -218,3 +221,31 @@ CHAIN_AUTO_SHIP = os.getenv("CHAIN_AUTO_SHIP", "1").strip().lower() not in ("0",
 
 # Izohdan qo'shiladigan mahsulot skladda yetmasa (minus qoldiq): allow = baribir qo'shadi va ogohlantiradi, skip = qo'shmaydi
 COMMENT_MINUS = os.getenv("COMMENT_MINUS", "allow").strip().lower()
+
+# --- Telegram guruhidagi buyurtmalar (group_orders.py, handlers/guruh.py) ---
+# Guruhni bot emas, sizning shaxsiy profilingiz o'qiydi (user_reader.py); guruh botdagi /guruh_tanlash bilan tanlanadi.
+# Rejim: test = faqat aniqlaydi va adminga xabar beradi (MoySklad'da hech narsa yaratilmaydi),
+#        confirm = adminga qoralama keladi, «✅ Tasdiqlash» bosilganda zakaz yaratiladi,
+#        auto = hamma narsa aniq topilsa zakaz o'zi yaratiladi, aks holda confirm kabi so'raladi.
+GROUP_ORDER_MODE = os.getenv("GROUP_ORDER_MODE", "test").strip().lower()
+if GROUP_ORDER_MODE not in ("test", "confirm", "auto"):
+    GROUP_ORDER_MODE = "test"
+# Qo'shimcha usul: guruh ID lari vergul bilan (masalan -1001234567890). /guruh_tanlash bilan tanlanganlari bazada saqlanadi.
+GROUP_ORDER_CHATS = {int(x) for x in os.getenv("GROUP_ORDER_CHATS", "").replace(" ", "").split(",")
+                     if x.lstrip("-").isdigit()}
+# Xabar kimga boradi: bo'sh = barcha ADMIN_IDS
+GROUP_NOTIFY_IDS = _get_admin_ids(os.getenv("GROUP_NOTIFY_IDS", "")) or ADMIN_IDS
+# Zakaz shu holatda yaratiladi (MoySklad'dagi nomi, masalan «Новый»); bo'sh = MoySklad standarti
+GROUP_ORDER_STATE = os.getenv("GROUP_ORDER_STATE", "").strip()
+# 1 = raqam yoki miqdor so'zi (ta, dona, quti, шт...) bo'lmagan matnlar AI'ga yuborilmaydi (pul tejaladi)
+GROUP_PREFILTER = os.getenv("GROUP_PREFILTER", "1").strip().lower() not in ("0", "false", "no", "off", "")
+# 1 = adminlar va ishchilarning guruhdagi xabarlari buyurtma deb tekshirilmaydi («ok, yuboramiz» kabi javoblar)
+GROUP_SKIP_STAFF = os.getenv("GROUP_SKIP_STAFF", "1").strip().lower() not in ("0", "false", "no", "off", "")
+
+# Guruhni SIZNING shaxsiy Telegram profilingiz o'qiydi (user_reader.py, faqat o'qish). Uchalasi bo'lsagina ishlaydi.
+# TG_API_ID / TG_API_HASH — my.telegram.org → API development tools.
+# TG_SESSION — telegram_login.py chiqargan satr. Bu profilingizga TO'LIQ kirish kaliti: faqat Render Environment'da saqlang.
+_tg_api_id = os.getenv("TG_API_ID", "").strip()
+TG_API_ID = int(_tg_api_id) if _tg_api_id.isdigit() else 0
+TG_API_HASH = os.getenv("TG_API_HASH", "").strip()
+TG_SESSION = os.getenv("TG_SESSION", "").strip()

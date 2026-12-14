@@ -213,6 +213,26 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS order_groups (      -- buyurtmalari o'qiladigan Telegram guruhlari (/guruh_tanlash)
+                chat_id    INTEGER PRIMARY KEY,
+                title      TEXT,
+                added_by   INTEGER,
+                created_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS group_senders (     -- guruhda yozgan odam -> MoySklad kontragenti (eslab qolinadi)
+                user_id    INTEGER PRIMARY KEY,
+                agent_id   TEXT NOT NULL,
+                agent_name TEXT,
+                updated_at INTEGER
+            )
+            """
+        )
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():
@@ -576,3 +596,41 @@ def chain_product_set(code: str, product_id: str, product_name: str) -> None:
 def chain_product_delete(code: str) -> None:
     with _conn() as conn:
         conn.execute("DELETE FROM chain_products WHERE code = ?", (code,))
+
+
+# ----------------------------------------------------------------------
+# Telegram guruhidagi buyurtmalar
+# ----------------------------------------------------------------------
+def order_group_add(chat_id: int, title: str, added_by: int) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO order_groups (chat_id, title, added_by, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title",
+            (chat_id, title, added_by, int(time.time())),
+        )
+
+
+def order_group_remove(chat_id: int) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM order_groups WHERE chat_id = ?", (chat_id,)).rowcount > 0
+
+
+def order_groups_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM order_groups ORDER BY created_at")]
+
+
+def group_sender_get(user_id: int) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM group_senders WHERE user_id = ?", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def group_sender_set(user_id: int, agent_id: str, agent_name: str) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO group_senders (user_id, agent_id, agent_name, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET agent_id = excluded.agent_id, "
+            "agent_name = excluded.agent_name, updated_at = excluded.updated_at",
+            (user_id, agent_id, agent_name, int(time.time())),
+        )

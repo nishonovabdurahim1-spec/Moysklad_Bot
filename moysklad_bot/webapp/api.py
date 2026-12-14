@@ -6,6 +6,7 @@ imzo tekshiriladi va foydalanuvchi ADMIN_IDS da bo'lishi shart (botdagi qoida bi
 """
 import asyncio
 import contextlib
+import hashlib
 import logging
 import re
 import time
@@ -142,13 +143,45 @@ async def _json(request: web.Request) -> dict:
 # ----------------------------------------------------------------------
 # Sahifa
 # ----------------------------------------------------------------------
+# Ilova fayllari: index.html + app.css + js/*.js (bir nechta oddiy <script>, tartib bilan yuklanadi).
+_ASSET_TYPES = {".css": "text/css", ".js": "application/javascript"}
+_ASSET_NAME = re.compile(r"^(app\.css|js/[0-9a-z-]+\.js)$")
+_ASSETS: dict[str, tuple[bytes, str]] = {}      # nom -> (mazmun, etag); bot yonganda bir marta o'qiladi
+
+
+def _assets() -> dict[str, tuple[bytes, str]]:
+    if not _ASSETS:
+        for f in sorted([STATIC_DIR / "app.css", *(STATIC_DIR / "js").glob("*.js")]):
+            if f.is_file():
+                body = f.read_bytes()
+                _ASSETS[f.relative_to(STATIC_DIR).as_posix()] = (body, hashlib.sha1(body).hexdigest()[:12])
+    return _ASSETS
+
+
+def assets_version() -> str:
+    """Hamma fayllar mazmunidan qisqa belgi: yangi deploy'da o'zgaradi, Telegram eski nusxani keshdan olmaydi."""
+    return hashlib.sha1("".join(e for _, e in _assets().values()).encode()).hexdigest()[:10]
+
+
 async def index(request: web.Request) -> web.Response:
-    resp = web.Response(
-        body=(STATIC_DIR / "index.html").read_bytes(),
-        content_type="text/html", charset="utf-8",
-        headers={"Cache-Control": "no-store"},
-    )
-    resp.enable_compression()        # 60 KB sahifa ~15 KB bo'lib yuklanadi (sekin tarmoqda sezilarli)
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__V__", assets_version())
+    resp = web.Response(text=html, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-store"})
+    resp.enable_compression()
+    return resp
+
+
+async def static_asset(request: web.Request) -> web.Response:
+    """/static/app.css va /static/js/*.js — faqat ro'yxatdagi fayllar (boshqa yo'l 404)."""
+    name = request.match_info["name"]
+    hit = _assets().get(name) if _ASSET_NAME.match(name) else None
+    if hit is None:
+        raise web.HTTPNotFound()
+    body, etag = hit
+    headers = {"Cache-Control": "public, max-age=31536000, immutable" if request.query.get("v") else "no-cache", "ETag": f'"{etag}"'}
+    if request.headers.get("If-None-Match") == f'"{etag}"':
+        return web.Response(status=304, headers=headers)
+    resp = web.Response(body=body, content_type=_ASSET_TYPES[Path(name).suffix], charset="utf-8", headers=headers)
+    resp.enable_compression()        # ~180 KB kod ~45 KB bo'lib yuklanadi (sekin tarmoqda sezilarli)
     return resp
 
 
@@ -655,6 +688,7 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
     app[INFLIGHT] = set()
     app.add_routes([
         web.get("/", index),
+        web.get("/static/{name:.+}", static_asset),
         web.get("/health", health),
         web.get("/api/bootstrap", bootstrap),
         web.post("/api/settings", save_settings),

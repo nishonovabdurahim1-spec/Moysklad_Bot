@@ -1,0 +1,7 @@
+# Maxfiy sozlamalar va Telegram sessiyalari hech qachon GitHub'ga chiqmasin
+.env
+*.session
+*.session-journal
+tg_session.txt
+__pycache__/
+*.pyc

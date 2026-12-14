@@ -76,7 +76,7 @@ def confirm_kb(draft: dict):
 
     kb.button(text="✅ Tasdiqlash", callback_data=f"confirm:{draft_id}")
     rows.append(1)
-    if (draft["direction"] in ("supply", "demand")
+    if (draft["direction"] in ("supply", "demand", "customerorder")
             and draft.get("counterparty_name") and not draft.get("counterparty_id")):
         kb.button(text=f"➕ Kontragent yaratish: {draft['counterparty_name'][:40]}",
                   callback_data=f"mkcp:{draft_id}")
@@ -110,6 +110,7 @@ DIRECTION_NAMES = {
     "supply": "📥 Kirim (Приёмка)",
     "demand": "📤 Chiqim (Накладная)",
     "loss": "➖ Списание",
+    "customerorder": "🧾 Zakaz (Заказ покупателя)",
 }
 
 
@@ -144,7 +145,7 @@ def format_draft(draft: dict) -> str:
 def draft_message(draft: dict, extra: str = "") -> str:
     """Qoralama xabarining to'liq matni (ogohlantirishlar bilan)."""
     text = "📋 <b>Hujjat qoralamasi tayyor:</b>\n\n" + format_draft(draft)
-    if draft["direction"] in ("supply", "demand") and not draft.get("counterparty_id"):
+    if draft["direction"] in ("supply", "demand", "customerorder") and not draft.get("counterparty_id"):
         if draft.get("counterparty_name"):
             text += (f"\n\n⚠️ <i>Kontragent «{esc(draft['counterparty_name'])}» bazadan topilmadi. "
                      f"«➕ Kontragent yaratish» tugmasini bosing.</i>")

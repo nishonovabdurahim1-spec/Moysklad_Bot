@@ -2,7 +2,9 @@
 import re
 from pathlib import Path
 
-HTML = (Path(__file__).resolve().parent.parent / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+STATIC = Path(__file__).resolve().parent.parent / "webapp" / "static"
+# Ilova manbasi bir nechta faylda: ranglar app.css da, Telegram sozlamalari js/ da — hammasi birga tekshiriladi
+HTML = "\n".join(f.read_text(encoding="utf-8") for f in [STATIC / "app.css", STATIC / "index.html", *sorted((STATIC / "js").glob("*.js"))])
 
 
 def css_var(name: str) -> str:

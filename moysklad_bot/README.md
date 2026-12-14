@@ -20,9 +20,11 @@ sizda — bot tasdiqsiz hech narsa yaratmaydi.
 - 🔎 Mahsulot qidirish, 📦 qoldiqni ko'rish (chatda `/stock` qaysi ombordan qarashni so'raydi)
 - 📋 **Viloyat yuk xati rasmi** chatda: lug'at bo'yicha o'qiladi, faqat tushunilmagan tovarlar so'raladi va bir marta o'rgatilsa eslab qolinadi (`handlers/viloyat_chat.py`)
 - 💳 **/qarz** — kontragent qarzdorligini bot orqali yopish: so'nggi 1/3/6/12 oy, hammasi, tanlab yoki summa bo'yicha; bitta to'lov hujjati (naqd «приходный ордер» yoki bank «входящий платёж») bir nechta nakladnoyni yopadi (`debts.py`, `handlers/qarz.py`). `DEBT_LIVE=0` — sinov rejimi.
+- 📉 **Kam qolgan tovar eslatmasi:** har kuni `STOCK_ALERT_AT` (standart «09:00», Toshkent) da adminlarga jami `STOCK_LOW_TOTAL` (20) dan kam qolgan va tugagan tovarlar ro'yxati keladi; oldingi eslatmadan keyin yangi kamayganlar 🆕 bilan boshida. Istalgan payt: `/kamqoldi`. O'chirish: `STOCK_ALERT_AT=` (bo'sh), «Tugagan» qismisiz: `STOCK_ALERT_OUT=0`. Hech narsa yaratilmaydi (`stock_alert.py`).
 - ⏰ **Muddati o'tgan qarzdorlar:** har hafta (`DEBT_REMIND`, standart «mon 09:00» Toshkent) adminlarga ro'yxat + «💳 yopish» tugmalari; istalgan payt `/qarzlar`. Muddat: `DEBT_OVERDUE_DAYS` (30 kun).
 - 📦 **`/quti Фанта 1.5 = 12`** — «1 quti = nechta dona» ni o'rgatish; izohdagi «3 quti fanta» shunda avtomatik qo'shiladi (tovar o'zi quti hisobida yoki MoySklad'da «упаковки» bor bo'lsa — o'rgatish shart emas).
 - 📝 **Zakaz izohi** otgruzkada AI bilan tahlil qilinadi: aniq topilgan mahsulotlar nakladnoyga avtomatik qo'shiladi, noaniqlari adminga «tekshiring» deb aytiladi (`comment_ai.py`). Skladda qoldig'i yetmasa (minus): `COMMENT_MINUS=allow` (standart) — baribir qo'shadi va ogohlantiradi, `skip` — qo'shmaydi. MoySklad izohdan qo'shilgan mahsulotni rad etsa, asosiy otgruzka izohsiz saqlanadi. Mini App «💬 Izoh tekshiruvi»da har qator uchun skladdagi qoldiq va minus ogohlantirishi ko'rinadi. O'chirish: `COMMENT_ITEMS=0`.
+- 👥 **Telegram guruhidagi buyurtmalar**: bot siz ulagan guruhdagi xabarlarni (matn va rasm) AI bilan o'qiydi, buyurtmani ajratadi, sizga xabar beradi va MoySklad'da «Заказ покупателя» yaratadi (`GROUP_ORDER_MODE`: test / confirm / auto). Pastdagi «Guruh buyurtmalari» bo'limiga qarang (`group_orders.py`, `handlers/guruh.py`).
 - 🔐 Faqat adminlar uchun (xabar va tugmalar ham)
 - 🛡 Tasdiqlash tugmasini ikki marta bossangiz ham hujjat bitta yaratiladi
 
@@ -61,7 +63,11 @@ moysklad_bot/
 │   ├── api.py          # aiohttp server: sahifa, /health va JSON API
 │   ├── ship_api.py     # zakaz / otgruzka / mijozlar API + MoySklad webhook (/ms-webhook)
 │   ├── auth.py         # Telegram initData imzosini tekshirish
-│   └── static/index.html  # ilovaning o'zi (bitta fayl, build kerak emas)
+│   └── static/         # ilovaning o'zi (build kerak emas)
+│       ├── index.html  # faqat belgilash: fayllarni tartib bilan ulaydi
+│       ├── app.css     # ko'rinish va ranglar (:root blokida)
+│       └── js/         # 01-asos … 08-start: oddiy <script> fayllar, raqam tartibida yuklanadi
+├── stock_alert.py      # kam qolgan / tugagan tovarlar: kunlik eslatma va /kamqoldi
 ├── tests/              # pytest testlar (internet va haqiqiy kalitlar kerak emas)
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -123,6 +129,10 @@ kontragent (qidirish yoki yangi yaratish) → mahsulotlar (qidirish, miqdor, nar
 **Qoldiq** tabida ombor tanlab (yoki «Barcha omborlar») mahsulot qoldig'ini ko'rasiz.
 Tanlagan tashkilot va omboringiz chat bilan umumiy eslab qolinadi.
 
+**Telegram tugmalari:** savatda mahsulot bo'lsa pastda Telegramning o'z **«Yaratish ✓»** tugmasi chiqadi; zakaz/mijoz tafsiloti, Feed Up va Viloyat oynasida tepadagi **«Orqaga»** ishlaydi; savat to'la bo'lsa ilovani yopishda tasdiq so'raladi; ☀/🌙 tanlovi Telegram bulutida ham saqlanadi (telefon va kompyuterda bir xil). Eski Telegram'da ilovadagi o'z tugmalari ishlaydi.
+
+**Fayllar:** ilova `webapp/static/` da `index.html` + `app.css` + `js/01-…08-*.js` ga bo'lingan (build kerak emas). Hammasi oddiy `<script>` — umumiy o'zgaruvchilarni bo'lishadi va raqam tartibida yuklanadi, shuning uchun yangi faylni `index.html` ga to'g'ri joyga qo'shing. Server fayllarni `/static/...?v=<belgi>` bilan beradi: deploy'dan keyin Telegram yangi kodni darrov oladi.
+
 **Xavfsizlik:** har bir so'rovda Telegram `initData` imzosi tekshiriladi va foydalanuvchi
 `ADMIN_IDS` da bo'lishi shart. Ilovani oddiy brauzerda ochib bo'lmaydi.
 
@@ -168,7 +178,7 @@ Ilova yumaloq katta kartochkalar, yumshoq soyalar va pastdagi suzuvchi menyu bil
 - **Tarix** — hujjat turi belgisi, kim yaratgani va manba.
 - Hujjat yaratilganda kichik animatsiya (qulay emas bo'lsa, tizim sozlamasi bilan o'chadi).
 
-Ranglar yuqorida (`:root` blokida) bitta joyda. 
+Ranglar `webapp/static/app.css` boshida (`:root` blokida) bitta joyda. 
 ### ⚡ Tezlik (nega ilova tez ochiladi)
 
 - **Parallel so'rovlar:** ilova ochilganda tashkilot, ombor va to'lov turlari MoySklad'dan bir vaqtda olinadi (oldin ketma-ket 8 tagacha so'rov edi).
@@ -234,7 +244,7 @@ Sozlamalar (Render → Environment, ixtiyoriy): `STORE_SHORT_NAMES` (`green life
 
 ### 🎨 Ranglar (Smart Diller binafsha + apelsin)
 Standart mavzu: chuqur indigo + och lavanda + apelsin tugmalar + binafsha statistika. Sarlavhadagi **🎨** tugmasi
-**Apelsin** mavzusiga almashtiradi (tanlov telefonda saqlanadi). Ranglar `webapp/static/index.html` boshidagi
+**Apelsin** mavzusiga almashtiradi (tanlov telefonda saqlanadi). Ranglar `webapp/static/app.css` boshidagi
 `--navy`, `--cream`, `--coral`, `--vio` o'zgaruvchilarida; `tests/test_palette.py` har ikki mavzuda matn o'qilishini tekshiradi.
 
 ## 🚀 Birinchi ishga tushirish
@@ -256,7 +266,7 @@ to'lov turini o'zgartirasiz, keyin **✅ Tasdiqlash** — hujjat MoySklad'da yar
 
 **Qo'lda:** `/start` → hujjat turi → kontragent → mahsulotlar (`nom x miqdor`, har biri yangi qatorda).
 
-**Buyruqlar:** `/start`, `/help`, `/setup`, `/search nom`, `/stock nom` (ombor tanlash tugmalari chiqadi)
+**Buyruqlar:** `/start`, `/help`, `/setup`, `/search nom`, `/stock nom` (ombor tanlash tugmalari chiqadi), `/kamqoldi` (kam qolgan tovarlar)
 
 ---
 
@@ -342,3 +352,44 @@ Ostatka ro'yxatini yuborgach reja xabarida «📅 Hujjat sanasi» ko'rinadi. Sta
 Yuk xatida `VILOYAT_KOND_PRODUCTS` dagi tovar (standart: «Чизкейк (12-шт.)») bo'lsa — butun xat bitta **konditor** nakladnoyi («Не оплачено»).
 Bo'lmasa — butun xat bitta **viloyat** nakladnoyi («Вилоят»). Ro'yxatga faqat nakladnoyni konditorga aylantiradigan tovarlarni yozing
 (jem, topping kabilarni YOZMANG, aks holda ular bor xat ham konditorga ketadi).
+
+
+## 👥 Guruh buyurtmalari (Telegram guruhidan MoySklad zakazi)
+
+Guruhni bot emas, **sizning shaxsiy Telegram profilingiz** o'qiydi (guruhga hech kimni qo'shish shart emas).
+Xabar buyurtma bo'lsa (kim, nima, qancha), mahsulot va kontragentni MoySklad'dan topadi, bot orqali sizga
+xabar beradi va rejimga qarab zakaz yaratadi. Profilingiz guruhga **hech narsa yozmaydi**, xabarlarni
+«o'qildi» qilmaydi, faqat o'qiydi (`user_reader.py`).
+
+**Ulash:**
+1. my.telegram.org → telefon raqamingiz bilan kiring → **API development tools** → ilova yarating
+   (nomi ixtiyoriy). `api_id` va `api_hash` ni oling.
+2. O'z kompyuteringizda: `pip install telethon` va `python telegram_login.py`. U api_id, api_hash,
+   telefon va Telegram yuborgan kodni so'raydi va oxirida uzun **TG_SESSION** satrini chiqaradi.
+3. Render → Environment: `TG_API_ID`, `TG_API_HASH`, `TG_SESSION` qo'shing va qayta deploy qiling.
+4. Bot bilan shaxsiy chatda `/guruh_tanlash` — profilingizdagi guruhlardan keraklisini bosing (✅).
+   `/guruhlar` — tanlangan guruhlar, rejim va profil ulanishi holati.
+
+⚠️ **TG_SESSION profilingizga to'liq kirish kaliti.** Uni chatga, GitHub'ga, kodga yozmang, hech kimga bermang;
+faqat Render Environment'da saqlang (`.gitignore` `.env` va `*.session` fayllarini chiqarmaydi).
+Bekor qilish: Telegram → Sozlamalar → Qurilmalar → «MoySklad buyurtma o'quvchi» seansini tugating.
+Telegram avtomatlashtirilgan shaxsiy profillarga ba'zan cheklov qo'yishi mumkin; shu sababli o'quvchi faqat o'qiydi.
+
+**Sozlamalar (.env / Render Environment):**
+
+| O'zgaruvchi | Standart | Ma'nosi |
+|---|---|---|
+| `TG_API_ID`, `TG_API_HASH` | — | my.telegram.org dan |
+| `TG_SESSION` | — | `telegram_login.py` chiqargan satr (maxfiy!) |
+| `GROUP_ORDER_MODE` | `test` | `test` — faqat xabar beradi, hech narsa yaratilmaydi; `confirm` — sizga qoralama keladi, «✅ Tasdiqlash» bosilganda zakaz yaratiladi; `auto` — hammasi aniq topilsa zakaz o'zi yaratiladi, bo'lmasa `confirm` kabi so'raladi |
+| `GROUP_ORDER_CHATS` | — | guruh ID lari vergul bilan (`/guruh_tanlash` o'rniga) |
+| `GROUP_NOTIFY_IDS` | `ADMIN_IDS` | xabar kimga boradi (tasdiqlash tugmalari — ro'yxatdagi birinchi adminga) |
+| `GROUP_ORDER_STATE` | — | zakaz holati (masalan `Новый`); bo'sh = MoySklad standarti |
+| `GROUP_PREFILTER` | `1` | raqam yoki miqdor so'zi (ta, dona, quti, шт...) yo'q matnlar AI'ga yuborilmaydi |
+| `GROUP_SKIP_STAFF` | `1` | adminlar va ishchilarning guruhdagi xabarlari tekshirilmaydi (sizning o'z xabarlaringiz ham) |
+
+**Kontragent qanday topiladi:** xabarda yozilgan do'kon/mijoz nomi → shu odam uchun avval eslab qolingan
+kontragent → yozgan odamning Telegram ismi. Topilmasa sizdan «➕ Kontragent yaratish» bilan so'raladi.
+Zakaz bir marta yaratilgach, o'sha odam keyingi safar nomini yozmasa ham kontragenti eslab qolingan bo'ladi.
+
+Zakaz izohiga guruh nomi, yozgan odam va xabarning boshi yoziladi.

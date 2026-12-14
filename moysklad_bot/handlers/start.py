@@ -35,6 +35,7 @@ HELP = (
     "/search — mahsulot qidirish\n"
     "/qarz — kontragent qarzdorligini yopish (to'lov hujjati bilan)\n"
     "/qarzlar — muddati o'tgan qarzdorlar (har hafta o'zi ham xabar beradi)\n"
+    "/kamqoldi — kam qolgan va tugagan tovarlar (har kuni ertalab o'zi ham xabar beradi)\n"
     "/ostatka — qoldiq ro'yxatini MoySklad bilan tenglashtirish (ro'yxatni «ОСТАТОК ...» sarlavhasi bilan yuboring)\n"
     "/zanjir — zanjir (Excel) zakazlari holati; Excel faylni (yoki ko'p fayl bitta ZIP'da) shunchaki yuboring\n"
     "/quti — «1 quti = nechta dona» ni o'rgatish (izohdagi quti uchun)\n\n"

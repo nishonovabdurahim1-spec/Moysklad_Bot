@@ -32,7 +32,7 @@ from . import viloyat_chat
 
 logger = logging.getLogger(__name__)
 router = Router()
-router.message.filter(IsAdmin())
+router.message.filter(IsAdmin(), F.chat.type == "private")   # guruhlardagi xabarlar bu yerga tushmaydi (ular — handlers/guruh.py)
 router.callback_query.filter(IsAdmin())
 
 
@@ -239,7 +239,7 @@ def _confirm_problem(draft: dict) -> str | None:
     """Hujjat yaratishdan oldin yetishmayotgan narsani (bo'lsa) qaytaradi."""
     if not draft.get("organization_id") or not draft.get("store_id"):
         return "Avval tashkilot va omborni tanlang 👇"
-    if draft["direction"] in ("supply", "demand") and not draft.get("counterparty_id"):
+    if draft["direction"] in ("supply", "demand", "customerorder") and not draft.get("counterparty_id"):
         return "Avval kontragentni tanlang/yarating 👇"
     if draft.get("payment_attr") and draft.get("payment_required") and not draft.get("payment_meta"):
         return "Avval «Тип оплаты» ni tanlang 👇"
@@ -289,15 +289,19 @@ async def cb_confirm(callback: CallbackQuery):
     if draft.get("payment_attr") and draft.get("payment_meta"):
         attributes = [payment_attribute(draft["payment_attr"], draft["payment_meta"])]
     try:
-        result = await create_document(
-            doc_type=draft["direction"],
-            organization_id=draft["organization_id"],
-            store_id=draft["store_id"],
-            items=items,
-            agent_id=draft.get("counterparty_id"),
-            description=draft.get("comment", ""),
-            attributes=attributes,
-        )
+        if draft.get("group_chat_id"):          # Telegram guruhidan kelgan zakaz: holat, tarix va kontragent eslab qolish shu yerda
+            import group_orders
+            result = await group_orders.create_order(draft)
+        else:
+            result = await create_document(
+                doc_type=draft["direction"],
+                organization_id=draft["organization_id"],
+                store_id=draft["store_id"],
+                items=items,
+                agent_id=draft.get("counterparty_id"),
+                description=draft.get("comment", ""),
+                attributes=attributes,
+            )
     except MoySkladError as e:
         draft["busy"] = False
         await callback.message.answer(f"❌ Hujjat yaratilmadi:\n{esc(e)}")
@@ -310,7 +314,14 @@ async def cb_confirm(callback: CallbackQuery):
 
     ms_id = result.get("id", "")
     ms_name = result.get("name", "?")
-    _record_history(callback, draft, ms_id, ms_name)
+    if draft.get("group_chat_id"):
+        from . import guruh
+        try:
+            await guruh.after_confirm(callback.bot, draft)
+        except Exception:
+            logger.exception("Guruh zakazidan keyingi amalda xato (zakaz yaratilgan: %s)", ms_name)
+    else:
+        _record_history(callback, draft, ms_id, ms_name)
     delete_draft(draft_id)
 
     pay_line = f"💳 {esc(draft['payment_name'])}\n" if draft.get("payment_name") else ""

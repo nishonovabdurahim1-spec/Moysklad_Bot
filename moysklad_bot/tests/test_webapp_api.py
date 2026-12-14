@@ -570,3 +570,49 @@ def test_debts_api(ms, monkeypatch):
         assert call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": AID, "request_id": "b", **bad})[0] == 400
     assert call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": "x", "mode": "all", "request_id": "b"})[0] == 400
     assert call("POST", "/api/debts/pay", headers=auth(1), json={"agent_id": AID, "mode": "all"})[0] == 400
+
+
+# ---------- ilova fayllari (index.html + app.css + js/*.js) ----------
+def test_index_links_versioned_assets_that_are_served(ms):
+    import re
+    status, html = call("GET", "/")
+    assert status == 200 and "__V__" not in html
+    links = re.findall(r'(?:href|src)="(/static/[^"]+)"', html)
+    assert links[0].startswith("/static/app.css?v=") and len(links) >= 5
+    v = links[0].split("?v=")[1]
+    assert all(link.endswith("?v=" + v) for link in links)                      # bitta umumiy versiya
+    js = [link for link in links if link.startswith("/static/js/")]
+    assert js == sorted(js) and js[-1].startswith("/static/js/08-start.js")      # tartib: ishga tushirish eng oxirida
+    for link in links:
+        st, body = call("GET", link)
+        assert st == 200 and body
+    assert "const S = {" in call("GET", "/static/js/01-asos.js")[1]
+
+
+def test_static_rejects_unknown_and_traversal(ms):
+    for path in ["/static/../api.py", "/static/js/../../auth.py", "/static/index.html", "/static/js/nope.js", "/static/x.py"]:
+        assert call("GET", path)[0] == 404, path
+
+
+def test_static_cache_headers(ms):
+    async def go():
+        app = wapi.create_app(bot_token=TOKEN, admin_ids={1})
+        async with TestClient(TestServer(app)) as c:
+            r1 = await c.get("/static/app.css?v=1")
+            r2 = await c.get("/static/app.css", headers={"If-None-Match": r1.headers["ETag"]})
+            return r1.headers["Cache-Control"], r1.headers["Content-Type"], r2.status
+    cc, ct, st304 = run(go())
+    assert "immutable" in cc and ct.startswith("text/css") and st304 == 304
+
+
+def test_split_scripts_join_into_one_valid_program():
+    """Fayllar bitta umumiy dastur: har biri «use strict» bilan boshlanadi, nomlar ikki marta e'lon qilinmaydi."""
+    import re
+    from pathlib import Path
+    names: dict[str, str] = {}
+    for f in sorted((Path(wapi.__file__).parent / "static" / "js").glob("*.js")):
+        text = f.read_text(encoding="utf-8")
+        assert '"use strict";' in text.split("\n", 3)[-2] or '"use strict";' in text[:400], f.name
+        for n in re.findall(r"^(?:async )?(?:function|const|let|class) ([A-Za-z_$][\w$]*)", text, re.M):
+            assert n not in names, f"{n}: {names.get(n)} va {f.name}"
+            names[n] = f.name

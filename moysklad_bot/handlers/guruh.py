@@ -1,0 +1,287 @@
+"""
+handlers/guruh.py — Telegram guruhidagi buyurtmalar.
+
+Guruhni bot emas, sizning shaxsiy profilingiz o'qiydi (user_reader.py). Bu modul:
+  - o'qilgan xabarni AI bilan tekshiradi (group_orders.py),
+  - buyurtma bo'lsa sizga BOT orqali xabar beradi,
+  - GROUP_ORDER_MODE ga qarab: test — faqat xabar, confirm — «✅ Tasdiqlash» tugmasi,
+    auto — hammasi aniq bo'lsa zakaz o'zi yaratiladi.
+Guruhga hech qachon hech narsa yozilmaydi.
+
+Bot bilan shaxsiy chatda (faqat admin):
+  /guruhlar       — kuzatilayotgan guruhlar, rejim va profil ulanishi holati
+  /guruh_tanlash  — profilingizdagi guruhlar ro'yxati, tugma bilan yoqish/o'chirish
+"""
+import logging
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
+
+from aiogram import Bot, F, Router
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+import config
+import group_orders as go
+from ai import AIError
+from database import order_group_add, order_group_remove, order_groups_all
+from draft_store import delete_draft
+from moysklad_api import MoySkladError
+from .common import IsAdmin, confirm_kb, draft_message, esc, format_draft
+
+logger = logging.getLogger(__name__)
+router = Router()
+router.message.filter(IsAdmin(), F.chat.type == "private")
+router.callback_query.filter(IsAdmin())
+
+_seen: "OrderedDict[tuple[int, int], None]" = OrderedDict()
+_SEEN_MAX = 2000
+_last_ai_warning = {"t": 0.0}
+_group_titles: dict[int, str] = {}       # /guruh_tanlash ro'yxatidan: id -> nom
+
+MODE_NAMES = {
+    "test": "🧪 sinov (faqat xabar beradi, MoySklad'da hech narsa yaratilmaydi)",
+    "confirm": "✋ tasdiqlash bilan (siz «✅ Tasdiqlash» bosganda zakaz yaratiladi)",
+    "auto": "⚡ avtomatik (hammasi aniq topilsa zakaz o'zi yaratiladi)",
+}
+READER_STATE = {
+    "off": "o'chiq (TG_API_ID / TG_API_HASH / TG_SESSION berilmagan)",
+    "connecting": "ulanmoqda...",
+    "ok": "✅ ulangan",
+    "unauthorized": "❌ TG_SESSION ishlamayapti (telegram_login.py ni qayta ishga tushiring)",
+    "error": "⚠️ xato",
+}
+
+
+@dataclass
+class GroupMsg:
+    """Guruhdan o'qilgan bitta xabar (qayerdan o'qilganidan qat'i nazar)."""
+    chat_id: int
+    chat_title: str
+    message_id: int
+    sender_id: int | None
+    sender_name: str
+    text: str = ""
+    chat_username: str | None = None
+
+
+def _first_time(chat_id: int, message_id: int) -> bool:
+    key = (chat_id, message_id)
+    if key in _seen:
+        return False
+    _seen[key] = None
+    while len(_seen) > _SEEN_MAX:
+        _seen.popitem(last=False)
+    return True
+
+
+def message_link(gm: GroupMsg) -> str | None:
+    if gm.chat_username:
+        return f"https://t.me/{gm.chat_username}/{gm.message_id}"
+    cid = str(gm.chat_id)
+    if cid.startswith("-100"):
+        return f"https://t.me/c/{cid[4:]}/{gm.message_id}"
+    return None
+
+
+def _owner_id() -> int | None:
+    """Tasdiqlash tugmalari boradigan admin (tugmalar faqat adminlarda ishlaydi)."""
+    for uid in sorted(config.GROUP_NOTIFY_IDS):
+        if uid in config.ADMIN_IDS:
+            return uid
+    return next(iter(sorted(config.ADMIN_IDS)), None)
+
+
+def _header(gm: GroupMsg, title: str) -> str:
+    link = message_link(gm)
+    open_line = f'\n<a href="{link}">Guruhdagi xabarni ochish</a>' if link else ""
+    return f"{title}\n👥 {esc(gm.chat_title)} · ✍️ {esc(gm.sender_name)}{open_line}\n\n"
+
+
+async def _notify(bot: Bot, text: str, kb=None, only: int | None = None):
+    """Bot orqali sizga (va GROUP_NOTIFY_IDS dagilarga) yuboradi. Birinchi yuborilgan xabarni qaytaradi."""
+    first = None
+    for uid in ([only] if only else sorted(config.GROUP_NOTIFY_IDS)):
+        try:
+            sent = await bot.send_message(uid, text, reply_markup=kb, disable_web_page_preview=True)
+            first = first or sent
+        except Exception as e:
+            logger.warning("Guruh buyurtmasi haqida %s ga xabar yuborib bo'lmadi: %s", uid, e)
+    return first
+
+
+# ----------------------------------------------------------------------
+# O'qilgan xabarni qayta ishlash (user_reader.py chaqiradi)
+# ----------------------------------------------------------------------
+async def process_text(bot: Bot, gm: GroupMsg) -> None:
+    if not go.worth_checking(gm.text) or not _first_time(gm.chat_id, gm.message_id):
+        return
+    try:
+        parsed = await go.detect_text(gm.text, gm.sender_name)
+    except AIError as e:
+        logger.warning("Guruh xabari: AI xatosi: %s", e)
+        await _ai_failed(bot, gm, e)
+        return
+    await handle_parsed(bot, gm, parsed, gm.text)
+
+
+async def process_image(bot: Bot, gm: GroupMsg, image_b64: str, media_type: str) -> None:
+    if not _first_time(gm.chat_id, gm.message_id):
+        return
+    try:
+        parsed = await go.detect_image(image_b64, media_type, gm.text, gm.sender_name)
+    except AIError as e:
+        logger.warning("Guruh rasmi: AI xatosi: %s", e)
+        await _ai_failed(bot, gm, e)
+        return
+    await handle_parsed(bot, gm, parsed, gm.text or "[rasm]")
+
+
+async def _ai_failed(bot: Bot, gm: GroupMsg, err: Exception) -> None:
+    """AI ishlamasa sizga ko'pi bilan 30 daqiqada bir marta aytiladi (har xabarga emas)."""
+    now = time.time()
+    if now - _last_ai_warning["t"] < 1800:
+        return
+    _last_ai_warning["t"] = now
+    await _notify(bot, _header(gm, "⚠️ <b>Guruh xabarini tekshirib bo'lmadi</b>") + f"AI xatosi: {esc(err)}")
+
+
+async def handle_parsed(bot: Bot, gm: GroupMsg, parsed: dict, original: str) -> None:
+    """AI natijasi bo'yicha: buyurtma bo'lmasa — jim; bo'lsa — rejimga qarab xabar / tasdiqlash / zakaz."""
+    if not parsed.get("is_order"):
+        return
+    source = f"{gm.chat_title}, {gm.sender_name}"
+    draft_id, draft = await go.build_draft(parsed, sender_id=gm.sender_id, sender_name=gm.sender_name,
+                                           source=source, original=original)
+    draft["group_chat_id"], draft["group_message_id"] = gm.chat_id, gm.message_id
+    problems = go.auto_problems(draft)
+    mode = config.GROUP_ORDER_MODE
+
+    if mode == "test":
+        warn = ("\n\n⚠️ " + "; ".join(esc(p) for p in problems)) if problems \
+            else "\n\n✅ Hammasi aniq topildi — «auto» rejimda zakaz o'zi yaratilardi."
+        await _notify(bot, _header(gm, "🧪 <b>Guruhda buyurtma aniqlandi</b> (sinov rejimi, MoySklad'da yaratilmadi)")
+                      + format_draft(draft) + _unresolved_lines(draft) + warn)
+        delete_draft(draft_id)
+        return
+
+    if mode == "auto" and not problems:
+        try:
+            result = await go.create_order(draft)
+        except MoySkladError as e:
+            problems = [f"MoySklad zakazni qabul qilmadi: {e}"]
+        else:
+            delete_draft(draft_id)
+            await _notify(bot, _header(gm, f"✅ <b>Zakaz yaratildi: №{esc(result.get('name', '?'))}</b>")
+                          + format_draft(draft))
+            return
+
+    await ask_owner(bot, gm, draft_id, draft, problems if mode == "auto" else [])
+
+
+def _unresolved_lines(draft: dict) -> str:
+    if not draft["unresolved"]:
+        return ""
+    lines = ["", "", "❓ <b>Aniq topilmadi:</b>"]
+    for u in draft["unresolved"]:
+        opts = ", ".join(o["name"] for o in u["options"][:3]) or "bazada yo'q"
+        lines.append(f"  • {esc(u['query'])} — {u['quantity']} {esc(u['unit'])} (variantlar: {esc(opts)})")
+    return "\n".join(lines)
+
+
+async def ask_owner(bot: Bot, gm: GroupMsg, draft_id: str, draft: dict, problems: list[str]) -> None:
+    """Qoralamani adminga tasdiqlash uchun yuboradi (mavjud zakaz tugmalari ishlatiladi)."""
+    from . import zakaz
+    owner = _owner_id()
+    why = ("\n⚠️ Avtomatik yaratilmadi: " + "; ".join(esc(p) for p in problems)) if problems else ""
+    head = _header(gm, "🛒 <b>Guruhda yangi buyurtma</b>") + why
+    for uid in sorted(config.GROUP_NOTIFY_IDS - {owner}):          # qolganlarga — faqat ma'lumot (tugmasiz)
+        await _notify(bot, head + "\n\n" + format_draft(draft) + _unresolved_lines(draft), only=uid)
+    if owner is None:
+        return
+    if draft["unresolved"]:
+        intro = await _notify(bot, head + "\n\nAvval aniq topilmagan mahsulotlarni tanlang 👇", only=owner)
+        if intro:
+            await zakaz._ask_next_unresolved(intro, draft_id)
+        return
+    if not draft["items"]:
+        await _notify(bot, head + "\n\n⚠️ Mahsulotlar bazadan topilmadi.", only=owner)
+        return
+    await _notify(bot, head + "\n\n" + draft_message(draft), kb=confirm_kb(draft), only=owner)
+
+
+async def after_confirm(bot: Bot, draft: dict) -> None:
+    """Admin «✅ Tasdiqlash» bosib guruh zakazini yaratgach (zakaz.py chaqiradi). Guruhga hech narsa yozilmaydi."""
+    go.remember_sender(draft)
+
+
+# ----------------------------------------------------------------------
+# Guruhlarni tanlash (bot bilan shaxsiy chatda)
+# ----------------------------------------------------------------------
+@router.message(Command("guruhlar"))
+async def cmd_list(message: Message):
+    import user_reader
+    st = user_reader.status()
+    rows = order_groups_all()
+    lines = ["<b>Guruh buyurtmalari</b>",
+             f"Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}",
+             f"Shaxsiy profil: {READER_STATE.get(st['state'], st['state'])}"
+             + (f" — {esc(st['error'])}" if st.get("error") else ""), ""]
+    for g in rows:
+        lines.append(f"• {esc(g['title'] or '—')} (<code>{g['chat_id']}</code>)")
+    for cid in sorted(config.GROUP_ORDER_CHATS - {g["chat_id"] for g in rows}):
+        lines.append(f"• <code>{cid}</code> (.env)")
+    if not rows and not config.GROUP_ORDER_CHATS:
+        lines.append("Hali birorta guruh tanlanmagan. /guruh_tanlash")
+    await message.answer("\n".join(lines))
+
+
+def _groups_kb(groups: list[dict]):
+    chosen = go.watched_chats()
+    kb = InlineKeyboardBuilder()
+    for g in groups[:40]:
+        mark = "✅" if g["id"] in chosen else "➕"
+        kb.button(text=f"{mark} {g['title'][:50]}", callback_data=f"gsel:{g['id']}")
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+@router.message(Command("guruh_tanlash"))
+async def cmd_choose(message: Message):
+    import user_reader
+    try:
+        groups = await user_reader.list_groups()
+    except Exception as e:
+        await message.answer(f"⚠️ Profilingizdagi guruhlarni o'qib bo'lmadi: {esc(e)}\n"
+                             "Avval TG_API_ID, TG_API_HASH va TG_SESSION ni sozlang (qo'llanmaga qarang).")
+        return
+    if not groups:
+        await message.answer("Profilingizda guruh topilmadi.")
+        return
+    _group_titles.update({g["id"]: g["title"] for g in groups})
+    await message.answer("Qaysi guruhdagi buyurtmalar o'qilsin? Bosib yoqing yoki o'chiring "
+                         "(✅ — o'qilmoqda):", reply_markup=_groups_kb(groups))
+
+
+@router.callback_query(F.data.startswith("gsel:"))
+async def cb_toggle(callback: CallbackQuery):
+    try:
+        chat_id = int(callback.data.split(":", 1)[1])
+    except ValueError:
+        await callback.answer()
+        return
+    if chat_id in config.GROUP_ORDER_CHATS:
+        await callback.answer("Bu guruh .env dagi GROUP_ORDER_CHATS da yozilgan.", show_alert=True)
+        return
+    if chat_id in go.watched_chats():
+        order_group_remove(chat_id)
+        await callback.answer("O'chirildi")
+    else:
+        order_group_add(chat_id, _group_titles.get(chat_id, ""), callback.from_user.id)
+        await callback.answer("Yoqildi ✅")
+    groups = [{"id": k, "title": v} for k, v in _group_titles.items()]
+    try:
+        await callback.message.edit_reply_markup(reply_markup=_groups_kb(groups))
+    except Exception:
+        pass

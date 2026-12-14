@@ -1,0 +1,448 @@
+/* 01-asos.js — Asos: Telegram, yordamchilar, holat (S), chizish (render), Telegram tugmalari, rang mavzusi, Hujjat bo'limi.
+   Mini App bir nechta oddiy <script> fayliga bo'lingan: hammasi index.html dagi tartibda yuklanadi va umumiy o'zgaruvchilarni (S, tg, el, render...) bo'lishadi. */
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready(); tg.expand();
+  // Telegram oynasining yuqori/pastki qismini brend ranglariga moslash (eski versiyalarda jim o'tadi)
+  for (const [fn, color] of [["setHeaderColor", "#F6F3FF"], ["setBackgroundColor", "#F6F3FF"], ["setBottomBarColor", "#F6F3FF"]]) {
+    try { if (tg[fn]) tg[fn](color); } catch (_) { /* qo'llab-quvvatlanmaydi */ }
+  }
+}
+
+/* ---------- yordamchilar ---------- */
+const $app = document.getElementById("app");
+const fmt = n => Number(n || 0).toLocaleString("ru-RU", {maximumFractionDigits: 2});
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+const DIRS = {supply: "📥 Kirim", demand: "📤 Chiqim", loss: "🗑️ Списание", customerorder: "🧾 Zakaz"};
+const DIR_META = {
+  supply: {emoji: "📥", title: "Kirim", cap: "Postavshikdan"},
+  demand: {emoji: "📤", title: "Chiqim", cap: "Mijozga"},
+  loss: {emoji: "🗑️", title: "Списание", cap: "Hisobdan chiqarish"},
+  customerorder: {emoji: "🧾", title: "Zakaz", cap: "Mijoz buyurtmasi"},
+};
+const ICONS = {   // faqat o'zimizning doimiy SVG chizmalari (foydalanuvchi ma'lumoti emas) — xavfsiz
+  doc: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/>',
+  stock: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  logo: '<path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v7l9 5 9-5V9"/>',
+  ord: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  count: '<path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13.5l2 2 4-4.5"/>',
+  move: '<path d="M4 9h15M15.5 5.5L19 9l-3.5 3.5"/><path d="M20 15H5M8.5 11.5L5 15l3.5 3.5"/>',
+  cust: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
+};
+function icon(name) {
+  const n = document.createElement("span");
+  n.className = "svg";
+  n.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  return n;
+}
+const PASTELS = ["linear-gradient(145deg,#FFD9D2,#FFB4A8)", "linear-gradient(145deg,#D7DEF0,#AEBBDD)", "linear-gradient(145deg,#F3E4C7,#E7CB98)"];
+/* Mahsulot rasmlari: MoySklad'dagi rasm serverimiz orqali olinadi (token yopiq qoladi).
+   Bir vaqtda 4 tadan ko'p so'rov yuborilmaydi, natija sessiya davomida eslab qolinadi. */
+const imgCache = new Map();           // mahsulot ID -> Promise<blob URL | null>
+let imgActive = 0; const imgQueue = [];
+function imgPump() {
+  while (imgActive < 4 && imgQueue.length) {
+    const job = imgQueue.shift(); imgActive++;
+    job().finally(() => { imgActive--; imgPump(); });
+  }
+}
+function imgUrl(id) {
+  if (!imgCache.has(id)) imgCache.set(id, new Promise(resolve => {
+    imgQueue.push(() => fetch("/api/product-image/" + encodeURIComponent(id), {headers: {"Authorization": "tma " + (tg ? tg.initData : "")}})
+      .then(r => r.ok ? r.blob() : null).then(b => { if (!b) imgCache.delete(id); resolve(b ? URL.createObjectURL(b) : null); }).catch(() => { imgCache.delete(id); resolve(null); }));
+    imgPump();
+  }));
+  return imgCache.get(id);
+}
+// id va has — rasm bor bo'lsa ko'rsatiladi, aks holda (yoki yuklanmasa) nomning bosh harfi
+function pimg(name, id, has, small) {
+  let h = 0; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const d = el("div", {class: "pimg" + (small ? " sm" : ""), style: "background:" + PASTELS[h % 3]}, (String(name).trim()[0] || "?").toUpperCase());
+  if (id && has) imgUrl(id).then(u => { if (u) { d.textContent = ""; d.style.background = "none"; d.append(el("img", {src: u, alt: String(name)})); } });
+  return d;
+}
+
+/* XSS-xavfsiz DOM yasovchi: matn doim textContent orqali qo'yiladi */
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "class") n.className = v;
+    else if (k === "value") n.value = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return n;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || "GET",
+    headers: {"Authorization": "tma " + (tg ? tg.initData : ""), "Content-Type": "application/json"},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) throw new Error((data && data.error) || ("Xatolik (" + res.status + ")"));
+  return data;
+}
+
+let toastTimer;
+function toast(msg, ok) {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = el("div", {class: "toast" + (ok ? " ok" : ""), role: "alert"}, msg);
+  document.body.append(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), 3500);
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(ok ? "success" : "error");
+}
+
+function debounce(fn, ms = 300) {
+  let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+/* ---------- holat ---------- */
+/* Oxirgi ro'yxatlar telefon xotirasida saqlanadi: ilova ochilishi bilan ko'rinadi, yangisi fonda keladi */
+const Cache = {
+  get(k) { try { const v = JSON.parse(localStorage.getItem("ms_" + k) || "null"); return v && Date.now() - v.t < 864e5 ? v.d : null; } catch (e) { return null; } },
+  set(k, d) { try { localStorage.setItem("ms_" + k, JSON.stringify({t: Date.now(), d})); } catch (e) { /* xotira to'la yoki yopiq — muhim emas */ } },
+};
+const S = {
+  boot: null, tab: "doc", dir: "demand", orgId: null, storeId: null, payId: null,
+  cp: null, cart: [], comment: "", when: "", rid: uuid(), sending: false, done: null,
+  stockStore: "", stockQ: "", stockRes: null, stockMode: "view", stockTbl: null, stockFilter: "all", stockOpen: "", stockTblWant: false, cnt: {vals: {}, names: {}, src: {}, mvTo: "", mprev: null, prev: null, done: null, busy: false, hist: null},
+  ship: {rows: null, fresh: [], sum: null, loading: false, err: null, tok: 0},
+  ord: {state: "all", q: "", rows: null, states: [], loading: false, err: null, tok: 0},
+  dem: {q: "", from: "", to: "", rows: null, loading: false, err: null, tok: 0},
+  docBusy: null,
+  cm: {text: "", items: null, busy: false, teach: null, list: null, showList: false, q: "", found: []},
+  std: {list: null, chk: null, checking: false, q: "", sel: null, found: [], busy: false, err: null},
+  ab: {date: "", data: null, loading: false, err: null, tok: 0, view: "p", open: null, stale: false},
+  vl: {open: false, tab: "new", branch: "", agentId: "", text: "", date: "", res: null, busy: false, picks: {}, groups: {}, rid: uuid(), tok: 0, log: [],
+       list: null, branches: [], q: "", flt: "all", bq: "", bflt: "all", sel: null, found: [], chk: null, checking: false, err: null, bsel: null},   // Viloyat nakladnoylari
+  fu: {open: false, text: "", res: null, busy: false, picks: {}, rids: {}, log: [], tok: 0, all: false, names: null, q: ""},   // Feed Up tezkor zakaz
+  sobran: false, orgAuto: false, orgSaved: null,    // zakaz: «Darhol Собран» belgisi, tashkilot avtomatik tanlandimi
+  zv: "ship",         // «Zakaz» bo'limi: ship = yangi zakazlar, dem = otgruzkalar, all = hamma buyurtmalar
+  od: null,           // ochiq buyurtma tafsiloti
+  cu: {days: 30, q: "", data: null, loading: false, err: null, tok: 0},
+  cd: null,           // ochiq mijoz tafsiloti
+  hist: {mode: "own", type: "", mine: false, rows: null, more: false, n: 20, loading: false, err: null, tok: 0},
+};
+
+function restoreOrg() {      // avtomatik tanlangan tashkilotni foydalanuvchining oddiy tanloviga qaytaradi
+  if (S.orgAuto && S.orgSaved) S.orgId = S.orgSaved;
+  S.orgAuto = false;
+}
+const normName = s => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+function applyOrgRule() {     // zakaz: kontragentga qarab tashkilot (aeroport -> HASANOV GOODS, qolgani -> UNIGEL BIZNES)
+  const r = S.boot && S.boot.order_rule;
+  if (S.dir !== "customerorder" || !S.cp || !r) return;
+  const id = r.airports.includes(normName(S.cp.name)) ? r.airport_org_id : r.other_org_id;
+  if (id && S.boot.organizations.some(o => o.id === id)) {
+    if (!S.orgAuto) S.orgSaved = S.orgId;
+    S.orgId = id; S.orgAuto = true;
+  }
+}
+function newOrder(cp) {       // «Zakaz» bo'limidagi / mijoz sahifasidagi «Yangi zakaz» tugmasi
+  S.dir = "customerorder";
+  restoreOrg();
+  Object.assign(S, {cp: cp || null, cart: [], comment: "", when: "", rid: uuid(), done: null, sending: false, sobran: false});
+  S.tab = "doc"; S.od = null; S.cd = null;
+  applyOrgRule(); applyPaymentDefault(); render(); window.scrollTo(0, 0);
+}
+
+function resetDoc() {
+  restoreOrg();
+  Object.assign(S, {cp: null, cart: [], comment: "", when: "", rid: uuid(), done: null, sending: false, sobran: false});
+  applyPaymentDefault();
+}
+
+function pay() { return S.boot.payments[S.dir] || null; }
+function applyPaymentDefault() {
+  const p = pay();
+  S.payId = p ? (p.default || (p.required ? null : "")) : null;
+}
+const total = () => S.cart.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+
+/* ---------- ko'rinish ---------- */
+function goTab(key) {
+  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.vl.open = S.role === "worker" && key === "doc";
+  if (key === "hist") resetHistory();
+  if (key === "ord") { if (S.ship.rows) loadShip(true); else resetShip(); resetOrd(); }   // eski ro'yxat darrov ko'rinadi, yangisi fonda keladi
+  if (key === "cust") resetCust();
+  render(); window.scrollTo(0, 0);
+}
+
+function render() {
+  const keep = document.activeElement;
+  const focus = keep && keep.dataset && keep.dataset.k;
+  const pos = focus ? keep.selectionStart : null;
+  const actions = S.role !== "worker" && S.tab === "ord" && S.od && S.od.det && !S.od.editing && !S.od.edit && S.od.det.actions.length ? S.od.det.actions : null;
+  const showBar = (S.tab === "doc" && !S.done && !S.fu.open && !S.vl.open) || !!actions;
+  const view = S.tab + (S.od ? "|od" : "") + (S.cd ? "|cd" : "");
+  const entering = S.shown !== view; S.shown = view;     // animatsiya faqat bo'lim almashganda
+  const sy = window.scrollY;                          // qayta chizganda sahifa yuqoriga sakramasin
+  document.body.classList.toggle("has-bar", showBar);
+  const org = S.boot && S.boot.organizations.find(o => o.id === S.orgId);
+  const pending = S.ship.sum ? (S.ship.sum.new || 0) + (S.ship.sum.pending || 0) : 0;
+  const tab = (key, ico, label, badge) => el("button", {class: "tab" + (S.tab === key ? " on" : ""), onclick: () => goTab(key)},
+    icon(ico), el("span", {}, label), badge ? el("i", {class: "nb"}, String(badge)) : null);
+  const main = S.tab === "doc" ? docView()
+    : S.tab === "ord" ? (S.od ? odView() : ordView())
+    : S.tab === "cust" ? (S.cd ? cdView() : custView())
+    : S.tab === "stock" ? stockView() : historyView();
+  $app.replaceChildren(...[
+    el("header", {class: "hdr"},
+      el("div", {class: "brand"}, el("div", {class: "logo"}, icon("logo")), el("span", {}, "MoySklad", el("i"))),
+      el("div", {class: "hr"},
+        org && S.role !== "worker" && S.tab === "doc" && !S.od ? el("button", {class: "pill", "aria-label": "Tashkilotni o'zgartirish", onclick: () => {
+          S.tab = "doc"; S.od = null; S.cd = null; render();
+          const t = document.getElementById("settings"); if (t) t.scrollIntoView({behavior: "smooth", block: "center"});
+        }}, el("span", {}, "🏢"), el("span", {}, org.name)) : null,
+        el("button", {class: "themebtn", "aria-label": document.documentElement.dataset.theme === "dark" ? "Yorug' mavzu" : "Qorong'i mavzu", onclick: toggleTheme},
+          icon(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")))),
+    el("main", {class: entering ? "enter" : ""}, main),
+    showBar ? (actions ? actionBar(actions) : submitBar()) : null,
+    el("nav", {class: "nav"},
+      ...(S.role === "worker" ? [tab("doc", "doc", "Viloyat"), tab("ord", "ord", "Otgruzka")] :
+        [tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
+         tab("stock", "stock", "Qoldiq"), tab("hist", "hist", "Tarix")]))
+  ].filter(Boolean));
+  if (!entering && sy > 0) window.scrollTo(0, sy);
+  if (focus) {
+    const n = $app.querySelector(`[data-k="${focus}"]`);
+    if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} }
+  }
+  $app.querySelectorAll(".seg .on").forEach(n => {      // faqat gorizontal — sahifani sakratmaydi
+    const c = n.parentElement; if (c && c.scrollWidth > c.clientWidth) c.scrollLeft = n.offsetLeft - (c.clientWidth - n.offsetWidth) / 2;
+  });
+  tgSync(showBar && !actions);
+}
+
+/* ---------- Telegram'ning o'z tugmalari: «Orqaga» (tepada) va asosiy tugma (pastda) ----------
+   Eski Telegram yoki oddiy brauzerda jim o'tadi — ilovadagi o'z tugmalari baribir ishlaydi. */
+const tgAtLeast = v => !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v) && tg.platform !== "unknown");
+function backAction() {          // hozirgi ko'rinishdan bir qadam orqaga qaytish (yo'q bo'lsa — null)
+  if (S.od) return closeOrder;
+  if (S.cd) return () => { S.cd = null; render(); };
+  if (S.fu && S.fu.open) return () => { S.fu.open = false; render(); };
+  if (S.vl && S.vl.open && S.role !== "worker") return () => { S.vl.open = false; render(); };
+  return null;
+}
+function tgSync(submitShown) {
+  if (!tgAtLeast("6.1")) return;
+  try {
+    backAction() ? tg.BackButton.show() : tg.BackButton.hide();
+    const mb = tg.MainButton, on = !!(submitShown && S.cart.length);
+    if (on) {
+      const color = getComputedStyle(document.documentElement).getPropertyValue("--coral").trim();
+      mb.setParams(Object.assign({text: S.dir === "customerorder" ? "Zakazni yaratish ✓" : "Yaratish ✓", is_active: !S.sending, is_visible: true},
+        /^#[0-9a-f]{6}$/i.test(color) ? {color, text_color: "#FFFFFF"} : {}));
+      if (S.sending) mb.showProgress(false); else mb.hideProgress();
+    } else { mb.hideProgress(); mb.hide(); }
+    document.body.classList.toggle("tg-main", on);
+    if (tgAtLeast("6.2")) {      // savatda mahsulot bor va hujjat hali yaratilmagan — tasodifan yopib yubormaslik uchun so'raydi
+      if (!S.done && S.cart.length) tg.enableClosingConfirmation(); else tg.disableClosingConfirmation();
+    }
+  } catch (_) { /* Telegram tugmasi ishlamasa — ilovadagi tugmalar qoladi */ }
+}
+if (tgAtLeast("6.1")) {
+  tg.BackButton.onClick(() => { const f = backAction(); if (f) { try { tg.HapticFeedback.impactOccurred("light"); } catch (_) {} f(); } });
+  tg.MainButton.onClick(() => { if (!S.sending) submit(); });
+}
+
+/* ---------- rang mavzusi (yorug' / qorong'i) ---------- */
+const THEME_BG = {light: "#F6F3FF", dark: "#12111C"};
+function applyTheme(name) {
+  name = name === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = name;
+  try { localStorage.setItem("theme", name); } catch (_) { /* saqlab bo'lmasa — jim */ }
+  if (tgAtLeast("6.9")) { try { tg.CloudStorage.setItem("theme", name); } catch (_) {} }   // telefon va kompyuterda bir xil
+  const color = THEME_BG[name];
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", color);
+  if (tg) for (const fn of ["setHeaderColor", "setBackgroundColor", "setBottomBarColor"]) { try { if (tg[fn]) tg[fn](color); } catch (_) {} }
+}
+function toggleTheme() { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); if (typeof render === "function" && S.boot) render(); }
+try {
+  const saved = localStorage.getItem("theme");
+  applyTheme(saved === "dark" || saved === "light" ? saved : (tg && tg.colorScheme === "dark") ? "dark" : "light");
+  if (!saved && tgAtLeast("6.9")) {       // bu qurilmada tanlov yo'q — boshqa qurilmada tanlangani Telegram bulutidan olinadi
+    tg.CloudStorage.getItem("theme", (err, v) => {
+      if (!err && (v === "dark" || v === "light") && v !== document.documentElement.dataset.theme) {
+        applyTheme(v); if (typeof render === "function" && S.boot) render();
+      }
+    });
+  }
+} catch (_) { applyTheme("light"); }
+
+function select(options, value, onchange, placeholder) {
+  const s = el("select", {onchange: e => onchange(e.target.value)},
+    placeholder ? el("option", {value: ""}, placeholder) : null,
+    options.map(o => el("option", {value: o.id}, o.name)));
+  s.value = value || "";
+  return s;
+}
+
+function docView() {
+  if (S.done) {
+    return el("div", {class: "card done"},
+      el("div", {class: "confetti", "aria-hidden": "true"}, Array.from({length: 10}, () => el("i"))),
+      el("div", {class: "big"}, "✓"),
+      el("h2", {}, S.done.direction === "customerorder" ? "Zakaz yaratildi" : "Hujjat yaratildi"),
+      el("div", {class: "hint"}, `${DIRS[S.done.direction]} · № ${S.done.name}` + (S.done.sobran ? " · Собран" : "")),
+      S.done.direction === "customerorder" && S.done.id ? el("button", {onclick: () => openOrder(S.done.id)}, "🧾 Zakazni ochish") : null,
+      NAK_TYPES.includes(S.done.direction) && S.done.id ? docInvoiceBtns(S.done.direction, S.done.id) : null,
+      el("button", {class: S.done.direction === "customerorder" ? "ghost" : "",
+        onclick: () => { const ord = S.done.direction === "customerorder"; resetDoc(); if (ord) S.dir = "customerorder"; applyPaymentDefault(); render(); }},
+        S.done.direction === "customerorder" ? "➕ Yana zakaz" : "➕ Yangi hujjat"));
+  }
+  if (S.fu.open) return feedView();
+  if (S.vl.open) return vilView();
+  const p = pay();
+  return [
+    el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.vl.open = true; applyOrgRule(); if (S.vl.list === null) vlLoad(); render(); window.scrollTo(0, 0); }}, "🚚 Viloyat nakladnoylari"),
+    el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.fu.open = true; applyOrgRule(); render(); window.scrollTo(0, 0); }}, "🍦 Feed Up tezkor zakaz"),
+    el("div", {class: "seg2", role: "tablist"}, Object.entries(DIR_META).map(([k, m]) =>
+      el("button", {class: S.dir === k ? "on" : "", role: "tab", "aria-selected": String(S.dir === k), onclick: () => {
+        S.dir = k; if (k === "loss") S.cp = null;
+        if (k === "customerorder") applyOrgRule(); else restoreOrg();
+        applyPaymentDefault(); render();
+      }}, m.title))),
+    el("div", {class: "card setl", id: "settings"},
+      el("div", {class: "fld"}, el("span", {}, "🏢 Tashkilot"), select(S.boot.organizations, S.orgId, v => { S.orgId = v; S.orgAuto = false; saveDefaults(); }, "Tanlang...")),
+      S.dir === "customerorder" && S.orgAuto ? el("div", {class: "hint", style: "padding-bottom:8px"}, "✨ Tashkilot kontragentga qarab avtomatik tanlandi") : null,
+      el("div", {class: "fld"}, el("span", {}, "🏬 Ombor"), select(S.boot.stores, S.storeId, v => { S.storeId = v; saveDefaults(); }, "Tanlang...")),
+      p ? el("div", {class: "fld"}, el("span", {}, "💳 Тип оплаты" + (p.required ? " *" : "")),
+            select(p.options, S.payId, v => { S.payId = v; }, p.required ? "Tanlang..." : "— yo'q —")) : null,
+      el("div", {class: "fld"}, el("span", {}, "🕒 Sana va soat"),
+        el("input", {"data-k": "when", type: "datetime-local", value: S.when || nowLocal(), oninput: e => { S.when = e.target.value; }}))),
+    S.dir !== "loss" ? counterpartyCard() : null,
+    productsCard(),
+    el("div", {class: "card"},
+      el("label", {style: "margin-top:0"}, "📝 Izoh"),
+      el("textarea", {"data-k": "comment", placeholder: "Ixtiyoriy", value: S.comment,
+        oninput: e => { S.comment = e.target.value; }}),
+      S.dir === "customerorder" ? el("label", {class: "sw"},
+        el("input", {type: "checkbox", checked: S.sobran, onchange: e => { S.sobran = e.target.checked; }}),
+        el("span", {}, "Darhol «Собран» qilish (otgruzkaga tayyor)")) : null)
+  ];
+}
+
+/* --- kontragent --- */
+let cpResults = null;
+const cpSearch = debounce(async q => {
+  if (q.trim().length < 2) { cpResults = null; return render(); }
+  try { cpResults = {q, rows: await api("/api/counterparties?q=" + encodeURIComponent(q.trim()))}; }
+  catch (e) { toast(e.message); cpResults = null; }
+  render();
+});
+let cpQuery = "";
+
+// Oxirgi tanlangan kontragentlar (shu qurilmada eslab qolinadi) — bir bosishda tanlanadi
+function recentCps() { try { return JSON.parse(localStorage.getItem("recent_cp") || "[]"); } catch (e) { return []; } }
+function rememberCp(cp) {
+  try {
+    const l = recentCps().filter(x => x.id !== cp.id);
+    l.unshift({id: cp.id, name: cp.name});
+    localStorage.setItem("recent_cp", JSON.stringify(l.slice(0, 10)));
+  } catch (e) { /* xotira yopiq bo'lsa ham ilova ishlayveradi */ }
+}
+const AV_COLORS = ["#FFD9C2", "#DCD3FF", "#CFF1DD", "#FFF0C9", "#D6EAFF"];
+function recentStories() {
+  const l = recentCps();
+  if (!l.length) return null;
+  return el("div", {class: "stories"}, l.map((c, i) => el("button", {class: "st", onclick: () => { S.cp = c; cpResults = null; rememberCp(c); applyOrgRule(); render(); }},
+    el("div", {class: "av", style: "background:" + AV_COLORS[i % AV_COLORS.length]}, (c.name.match(/[\p{L}\p{N}]/gu) || ["?"]).slice(0, 2).join("").toUpperCase()),
+    el("span", {}, c.name))));
+}
+
+function counterpartyCard() {
+  if (S.cp) {
+    const ini = (S.cp.name.match(/[\p{L}\p{N}]/gu) || ["?"]).slice(0, 2).join("").toUpperCase();
+    return el("div", {class: "card cpbar"}, el("div", {class: "ci"}, ini),
+      el("div", {class: "nm"}, el("small", {}, "KONTRAGENT"), el("b", {}, S.cp.name)),
+      el("button", {"aria-label": "Kontragentni almashtirish", onclick: () => { S.cp = null; cpResults = null; cpQuery = ""; restoreOrg(); render(); }}, "✎"));
+  }
+  const q = cpQuery.trim();
+  const exact = cpResults && cpResults.rows.some(r => r.name.trim().toLowerCase() === q.toLowerCase());
+  return el("div", {class: "card"}, el("h3", {}, "👤 Kontragent"),
+    el("input", {"data-k": "cp", type: "search", placeholder: "Nomi bo'yicha qidiring...", value: cpQuery,
+      oninput: e => { cpQuery = e.target.value; cpSearch(cpQuery); }}),
+    !q ? recentStories() : null,
+    cpResults && cpResults.q === q ? el("div", {class: "list"},
+      cpResults.rows.map(r => el("div", {class: "row", onclick: () => { S.cp = r; cpResults = null; rememberCp(r); applyOrgRule(); render(); }},
+        el("div", {class: "grow name"}, r.name))),
+      !exact ? el("div", {class: "row create", onclick: () => createCp(q)}, `➕ «${q}» ni yaratish`) : null) : null);
+}
+
+async function createCp(name) {
+  try { S.cp = await api("/api/counterparties", {method: "POST", body: {name}}); rememberCp(S.cp); cpResults = null; applyOrgRule(); toast("Kontragent yaratildi", true); }
+  catch (e) { toast(e.message); }
+  render();
+}
+
+/* --- mahsulotlar --- */
+let prodResults = null, prodQuery = "";
+const prodSearch = debounce(async q => {
+  if (q.trim().length < 2) { prodResults = null; return render(); }
+  try { prodResults = {q: q.trim(), rows: await api("/api/products?q=" + encodeURIComponent(q.trim()))}; }
+  catch (e) { toast(e.message); prodResults = null; }
+  render();
+});
+
+function addProduct(p) {
+  const ex = S.cart.find(i => i.id === p.id);
+  if (ex) ex.qty = (Number(ex.qty) || 0) + 1;
+  else S.cart.push({id: p.id, name: p.name, qty: 1, price: p.price || 0, image: !!p.image});
+  prodResults = null; prodQuery = "";
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+  render();
+}
+
+function productsCard() {
+  const q = prodQuery.trim();
+  return el("div", {class: "card"}, el("h3", {}, "🛒 Mahsulotlar"),
+    el("input", {"data-k": "prod", type: "search", placeholder: "Nom yoki artikul bo'yicha qidiring...", value: prodQuery,
+      oninput: e => { prodQuery = e.target.value; prodSearch(prodQuery); }}),
+    prodResults && prodResults.q === q ? (prodResults.rows.length ?
+      el("div", {class: "list rail"}, prodResults.rows.map(p => el("div", {class: "row pcard", onclick: () => addProduct(p)},
+        pimg(p.name, p.id, p.image), el("div", {class: "pname"}, p.name), p.article ? el("div", {class: "sub"}, p.article) : null,
+        el("div", {class: "pprice"}, p.price ? [fmt(p.price), el("small", {}, " so'm")] : "—"),
+        el("div", {class: "plus"}, "+")))) :
+      el("div", {class: "list"}, el("div", {class: "empty"}, "Hech narsa topilmadi"))) : null,
+    S.cart.length ? el("div", {style: "margin-top:12px"},
+      S.cart.map(cartRow),
+      el("div", {class: "total"}, el("span", {}, "Jami"), el("span", {id: "total"}, fmt(total()) + " so'm"))) :
+      el("div", {class: "empty"}, "Mahsulot qo'shilmagan"));
+}
+
+function cartRow(it, idx) {
+  const sum = el("div", {class: "sum"}, fmt((Number(it.qty) || 0) * (Number(it.price) || 0)));
+  const refresh = () => { sum.textContent = fmt((Number(it.qty) || 0) * (Number(it.price) || 0)); document.getElementById("total").textContent = fmt(total()) + " so'm"; const bt = document.getElementById("bartotal"); if (bt) bt.textContent = fmt(total()) + " so'm"; };
+  const qty = el("input", {type: "number", inputmode: "decimal", min: "0", step: "any", value: it.qty,
+    "aria-label": "Miqdor", oninput: e => { it.qty = e.target.value; refresh(); }});
+  const step = d => () => { it.qty = Math.max(0, Math.round(((Number(it.qty) || 0) + d) * 1000) / 1000); qty.value = it.qty; refresh(); };
+  return el("div", {class: "item"},
+    el("div", {class: "top"}, el("div", {class: "nm nmw"}, pimg(it.name, it.id, it.image, true), el("span", {}, it.name)),
+      el("button", {class: "del", "aria-label": "O'chirish", onclick: () => { S.cart.splice(idx, 1); render(); }}, "×")),
+    el("div", {class: "ctl"},
+      el("div", {class: "stepper"}, el("button", {onclick: step(-1), "aria-label": "Kamaytirish"}, "−"), qty, el("button", {onclick: step(1), "aria-label": "Ko'paytirish"}, "+")),
+      el("div", {class: "price"}, el("input", {type: "number", inputmode: "decimal", min: "0", step: "any", value: it.price,
+        placeholder: "Narx", "aria-label": "Narx", oninput: e => { it.price = e.target.value; refresh(); }})),
+      sum));
+}
+
+/* --- yuborish --- */
+function submitBar() {
+  return el("div", {class: "bar"}, el("div", {class: "dock"},
+    el("div", {class: "sm"}, el("small", {}, S.cart.length + " ta mahsulot"), el("b", {id: "bartotal"}, fmt(total()) + " so'm")),
+    el("button", {id: "submit", disabled: S.sending, onclick: submit},
+      S.sending ? "Yaratilmoqda..." : (S.dir === "customerorder" ? "Zakazni yaratish ✓" : "Yaratish ✓"))));
+}
+
