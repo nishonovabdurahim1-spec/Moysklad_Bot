@@ -370,6 +370,11 @@ xabar beradi va rejimga qarab zakaz yaratadi. Profilingiz guruhga **hech narsa y
 4. Bot bilan shaxsiy chatda `/guruh_tanlash` — profilingizdagi guruhlardan keraklisini bosing (✅).
    `/guruhlar` — tanlangan guruhlar, rejim va profil ulanishi holati.
 
+**Ikkinchi profil (ixtiyoriy):** `telegram_login.py` ni ikkinchi raqam bilan yana bir marta ishga tushiring
+(o'sha api_id / api_hash bilan bo'ladi) va chiqqan satrni `TG_SESSION_2` ga qo'ying (uchinchisi — `TG_SESSION_3`).
+`/guruh_tanlash` ikkala profildagi guruhlarni bitta ro'yxatda ko'rsatadi, `/guruhlar` har bir profil holatini.
+Ikkala profil bitta guruhda bo'lsa, buyurtma ikki marta kelmaydi; profillaringizning o'z xabarlari tekshirilmaydi.
+
 ⚠️ **TG_SESSION profilingizga to'liq kirish kaliti.** Uni chatga, GitHub'ga, kodga yozmang, hech kimga bermang;
 faqat Render Environment'da saqlang (`.gitignore` `.env` va `*.session` fayllarini chiqarmaydi).
 Bekor qilish: Telegram → Sozlamalar → Qurilmalar → «MoySklad buyurtma o'quvchi» seansini tugating.
@@ -381,6 +386,7 @@ Telegram avtomatlashtirilgan shaxsiy profillarga ba'zan cheklov qo'yishi mumkin;
 |---|---|---|
 | `TG_API_ID`, `TG_API_HASH` | — | my.telegram.org dan |
 | `TG_SESSION` | — | `telegram_login.py` chiqargan satr (maxfiy!) |
+| `TG_SESSION_2`, `TG_SESSION_3` | — | ixtiyoriy: 2- va 3-profil satri (maxfiy!) |
 | `GROUP_ORDER_MODE` | `test` | `test` — faqat xabar beradi, hech narsa yaratilmaydi; `confirm` — sizga qoralama keladi, «✅ Tasdiqlash» bosilganda zakaz yaratiladi; `auto` — hammasi aniq topilsa zakaz o'zi yaratiladi, bo'lmasa `confirm` kabi so'raladi |
 | `GROUP_ORDER_CHATS` | — | guruh ID lari vergul bilan (`/guruh_tanlash` o'rniga) |
 | `GROUP_NOTIFY_IDS` | `ADMIN_IDS` | xabar kimga boradi (tasdiqlash tugmalari — ro'yxatdagi birinchi adminga) |

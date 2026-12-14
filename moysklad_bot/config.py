@@ -249,3 +249,7 @@ _tg_api_id = os.getenv("TG_API_ID", "").strip()
 TG_API_ID = int(_tg_api_id) if _tg_api_id.isdigit() else 0
 TG_API_HASH = os.getenv("TG_API_HASH", "").strip()
 TG_SESSION = os.getenv("TG_SESSION", "").strip()
+# Ikkinchi (va uchinchi) profil: o'sha TG_API_ID / TG_API_HASH bilan, telegram_login.py ni boshqa raqam bilan
+# qayta ishga tushirib olinadi. Har biri ham profilga TO'LIQ kirish kaliti.
+TG_SESSION_2 = os.getenv("TG_SESSION_2", "").strip()
+TG_SESSION_3 = os.getenv("TG_SESSION_3", "").strip()

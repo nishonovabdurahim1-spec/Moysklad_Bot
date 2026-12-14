@@ -30,6 +30,11 @@ def group_env(monkeypatch):
     monkeypatch.setattr(config, "GROUP_PREFILTER", True)
     monkeypatch.setattr(config, "GROUP_SKIP_STAFF", True)
     guruh._seen.clear()
+    import user_reader
+    user_reader._seen.clear()
+    user_reader._profiles.clear()
+    monkeypatch.setattr(config, "TG_SESSION_2", "")
+    monkeypatch.setattr(config, "TG_SESSION_3", "")
     with database._conn() as c:
         c.execute("DELETE FROM order_groups")
         c.execute("DELETE FROM group_senders")
@@ -280,11 +285,13 @@ def test_ai_error_warns_once(monkeypatch):
 import user_reader  # noqa: E402
 
 
-def make_event(text="Fanta 10 ta", chat_id=GROUP_ID, uid=555, is_bot=False, photo=None, mid=77):
+def make_event(text="Fanta 10 ta", chat_id=GROUP_ID, uid=555, is_bot=False, photo=None, mid=77, ts=1_765_700_000):
+    from datetime import UTC, datetime
     sender = SimpleNamespace(id=uid, first_name="Ali", last_name="Valiyev", username=None, bot=is_bot)
     chat = SimpleNamespace(id=chat_id, title="Mijozlar", username=None)
     return SimpleNamespace(
-        chat_id=chat_id, raw_text=text, photo=photo, message=SimpleNamespace(id=mid),
+        chat_id=chat_id, raw_text=text, photo=photo,
+        message=SimpleNamespace(id=mid, date=datetime.fromtimestamp(ts, UTC)),
         get_sender=AsyncMock(return_value=sender), get_chat=AsyncMock(return_value=chat),
         download_media=AsyncMock(return_value=b"\xff\xd8jpeg"),
     )
@@ -403,3 +410,54 @@ def test_group_updates_to_bot_do_nothing(monkeypatch):
     _dispatch("fanta 10 ta", GROUP_ID, 1)
     detect.assert_not_called()
     order_text.assert_not_called()
+
+
+# ---------- ikki profil ----------
+def test_same_message_from_two_profiles_checked_once(monkeypatch):
+    seen = AsyncMock()
+    monkeypatch.setattr(guruh, "process_text", seen)
+    run(user_reader._on_message(make_event(mid=77), "BOT"))     # 1-profil
+    run(user_reader._on_message(make_event(mid=912), "BOT"))    # 2-profil (oddiy guruhda ID boshqacha)
+    assert seen.await_count == 1
+    run(user_reader._on_message(make_event(mid=78, ts=1_765_700_060), "BOT"))   # keyingi xabar
+    assert seen.await_count == 2
+
+
+def test_own_profiles_messages_skipped(monkeypatch):
+    monkeypatch.setattr(config, "GROUP_SKIP_STAFF", False)
+    user_reader._profiles[2] = {"state": "ok", "me_id": 777}
+    seen = AsyncMock()
+    monkeypatch.setattr(guruh, "process_text", seen)
+    run(user_reader._on_message(make_event(uid=777), "BOT"))
+    seen.assert_not_called()
+
+
+class _FakeClient:
+    def __init__(self, dialogs):
+        self._d = dialogs
+
+    async def iter_dialogs(self, limit=None):
+        for d in self._d:
+            yield d
+
+
+def test_list_groups_merges_profiles():
+    g = lambda i, t, grp=True: SimpleNamespace(id=i, name=t, is_group=grp)  # noqa: E731
+    user_reader._profiles[1] = {"state": "ok", "client": _FakeClient([g(-1001, "A"), g(5, "Ali", False)])}
+    user_reader._profiles[2] = {"state": "ok", "client": _FakeClient([g(-1001, "A"), g(-1002, "B")])}
+    user_reader._profiles[3] = {"state": "unauthorized", "client": None}
+    assert run(user_reader.list_groups()) == [{"id": -1001, "title": "A"}, {"id": -1002, "title": "B"}]
+
+
+def test_status_with_two_profiles(monkeypatch):
+    monkeypatch.setattr(config, "TG_API_ID", 1)
+    monkeypatch.setattr(config, "TG_API_HASH", "x")
+    monkeypatch.setattr(config, "TG_SESSION", "s1")
+    monkeypatch.setattr(config, "TG_SESSION_2", "s2")
+    user_reader._profiles[1] = {"state": "unauthorized", "error": "TG_SESSION eskirgan"}
+    user_reader._profiles[2] = {"state": "ok", "error": "", "name": "Do'kon"}
+    assert user_reader.status()["state"] == "ok"
+    m = SimpleNamespace(answer=AsyncMock())
+    run(guruh.cmd_list(m))
+    text = m.answer.await_args.args[0]
+    assert "1-profil: ❌" in text and "2-profil (Do'kon): ✅ ulangan" in text

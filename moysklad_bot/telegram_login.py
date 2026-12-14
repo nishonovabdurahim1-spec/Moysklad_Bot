@@ -46,7 +46,8 @@ async def main() -> None:
     await client.disconnect()
 
     print("\n✅ Ulandi:", " ".join(x for x in (me.first_name, me.last_name) if x) or me.id)
-    print("\nQuyidagi satrni Render → Environment → TG_SESSION ga qo'ying (boshqa hech qayerga emas):\n")
+    print("\nQuyidagi satrni Render → Environment → TG_SESSION ga qo'ying (boshqa hech qayerga emas).")
+    print("Bu ikkinchi profil bo'lsa — TG_SESSION_2 ga, uchinchisi bo'lsa — TG_SESSION_3 ga:\n")
     print(session)
     print("\nShuningdek TG_API_ID =", api_id, "va TG_API_HASH = (yuqorida kiritganingiz) ni ham qo'shing.")
     print("Bu oynani yoping va satrni hech kimga yubormang.")

@@ -1,7 +1,7 @@
 """
 handlers/guruh.py — Telegram guruhidagi buyurtmalar.
 
-Guruhni bot emas, sizning shaxsiy profilingiz o'qiydi (user_reader.py). Bu modul:
+Guruhni bot emas, sizning shaxsiy profilingiz (yoki 2-3 ta profil) o'qiydi (user_reader.py). Bu modul:
   - o'qilgan xabarni AI bilan tekshiradi (group_orders.py),
   - buyurtma bo'lsa sizga BOT orqali xabar beradi,
   - GROUP_ORDER_MODE ga qarab: test — faqat xabar, confirm — «✅ Tasdiqlash» tugmasi,
@@ -49,7 +49,7 @@ READER_STATE = {
     "off": "o'chiq (TG_API_ID / TG_API_HASH / TG_SESSION berilmagan)",
     "connecting": "ulanmoqda...",
     "ok": "✅ ulangan",
-    "unauthorized": "❌ TG_SESSION ishlamayapti (telegram_login.py ni qayta ishga tushiring)",
+    "unauthorized": "❌ seans ishlamayapti (telegram_login.py ni qayta ishga tushiring)",
     "error": "⚠️ xato",
 }
 
@@ -222,12 +222,16 @@ async def after_confirm(bot: Bot, draft: dict) -> None:
 @router.message(Command("guruhlar"))
 async def cmd_list(message: Message):
     import user_reader
-    st = user_reader.status()
     rows = order_groups_all()
-    lines = ["<b>Guruh buyurtmalari</b>",
-             f"Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}",
-             f"Shaxsiy profil: {READER_STATE.get(st['state'], st['state'])}"
-             + (f" — {esc(st['error'])}" if st.get("error") else ""), ""]
+    lines = ["<b>Guruh buyurtmalari</b>", f"Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}"]
+    sts = user_reader.statuses()
+    if not sts:
+        lines.append(f"Shaxsiy profil: {READER_STATE['off']}")
+    for st in sts:
+        who = f" ({esc(st['name'])})" if st.get("name") else ""
+        lines.append(f"{st['n']}-profil{who}: {READER_STATE.get(st['state'], st['state'])}"
+                     + (f" — {esc(st['error'])}" if st.get("error") else ""))
+    lines.append("")
     for g in rows:
         lines.append(f"• {esc(g['title'] or '—')} (<code>{g['chat_id']}</code>)")
     for cid in sorted(config.GROUP_ORDER_CHATS - {g["chat_id"] for g in rows}):
