@@ -461,3 +461,16 @@ def test_status_with_two_profiles(monkeypatch):
     run(guruh.cmd_list(m))
     text = m.answer.await_args.args[0]
     assert "1-profil: ❌" in text and "2-profil (Do'kon): ✅ ulangan" in text
+
+
+def test_choose_search_by_name(monkeypatch):
+    monkeypatch.setattr(config, "GROUP_ORDER_CHATS", set())
+    groups = [{"id": -100 - i, "title": f"Guruh {i}"} for i in range(60)] + [{"id": -100999, "title": "Cono Mijozlar"}]
+    monkeypatch.setattr(user_reader, "list_groups", AsyncMock(return_value=groups))
+    m = SimpleNamespace(answer=AsyncMock())
+    run(guruh.cmd_choose(m))
+    assert "nomi bilan qidiring" in m.answer.await_args.args[0]
+    m2 = SimpleNamespace(answer=AsyncMock())
+    run(guruh.cmd_choose(m2, SimpleNamespace(args="mijoz")))
+    kb = m2.answer.await_args.kwargs["reply_markup"]
+    assert [b.callback_data for row in kb.inline_keyboard for b in row] == ["gsel:-100999"]

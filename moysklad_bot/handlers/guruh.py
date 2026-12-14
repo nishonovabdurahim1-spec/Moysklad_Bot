@@ -18,7 +18,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -252,8 +252,9 @@ def _groups_kb(groups: list[dict]):
 
 
 @router.message(Command("guruh_tanlash"))
-async def cmd_choose(message: Message):
+async def cmd_choose(message: Message, command: CommandObject | None = None):
     import user_reader
+    query = ((command.args if command else None) or "").strip().casefold()
     try:
         groups = await user_reader.list_groups()
     except Exception as e:
@@ -264,8 +265,17 @@ async def cmd_choose(message: Message):
         await message.answer("Profilingizda guruh topilmadi.")
         return
     _group_titles.update({g["id"]: g["title"] for g in groups})
-    await message.answer("Qaysi guruhdagi buyurtmalar o'qilsin? Bosib yoqing yoki o'chiring "
-                         "(✅ — o'qilmoqda):", reply_markup=_groups_kb(groups))
+    if query:
+        groups = [g for g in groups if query in (g["title"] or "").casefold()]
+        if not groups:
+            await message.answer("Bu nomli guruh topilmadi. Nomning boshqa qismini yozib ko'ring.")
+            return
+    text = ("Qaysi guruhdagi buyurtmalar o'qilsin? Bosib yoqing yoki o'chiring "
+            "(✅ — o'qilmoqda):")
+    if len(groups) > 40:
+        text += (f"\n\nJami {len(groups)} ta guruh, faqat birinchi 40 tasi ko'rsatildi. "
+                 "Kerakligini nomi bilan qidiring: /guruh_tanlash nomi")
+    await message.answer(text, reply_markup=_groups_kb(groups))
 
 
 @router.callback_query(F.data.startswith("gsel:"))
@@ -284,7 +294,17 @@ async def cb_toggle(callback: CallbackQuery):
     else:
         order_group_add(chat_id, _group_titles.get(chat_id, ""), callback.from_user.id)
         await callback.answer("Yoqildi ✅")
-    groups = [{"id": k, "title": v} for k, v in _group_titles.items()]
+    shown = []
+    markup = getattr(callback.message, "reply_markup", None)
+    for row in (markup.inline_keyboard if markup else []):
+        for b in row:
+            if (b.callback_data or "").startswith("gsel:"):
+                try:
+                    shown.append(int(b.callback_data.split(":", 1)[1]))
+                except ValueError:
+                    pass
+    ids = shown or list(_group_titles)
+    groups = [{"id": k, "title": _group_titles.get(k, str(k))} for k in ids]
     try:
         await callback.message.edit_reply_markup(reply_markup=_groups_kb(groups))
     except Exception:
