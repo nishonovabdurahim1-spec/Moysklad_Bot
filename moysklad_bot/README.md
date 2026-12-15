@@ -238,6 +238,8 @@ oddiy tovarlar — odatdagi nakladnoy («Точка», zakaz sanasi), 6 oylik to
 sanasi — **otgruzka qilingan kun**. Zakazda faqat 6 oylik tovar bo'lsa — bitta nakladnoy («Не оплачено»). Ikkalasi bir zakazga bog'langan.
 Ikkinchi nakladnoy yaratilmasa, birinchisi ham o'chiriladi (qayta urinish toza bo'lsin); o'chirib bo'lmasa, qaysi nakladnoy qolgani xabarda aytiladi.
 Mini App, Telegram tugmasi va avto-otgruzka — hammasida bir xil ishlaydi. Viloyat va Excel buyurtmalarga tegmaydi.
+Tashkilot tovariga qarab (`LONG_SHELF_ORGS`): yogurt (Пробиотик) — **ЧП "HASANOV GOODS"**, птичье молоко — **ООО "UNIGEL BIZNES"**; ikkalasi bo'lsa — ikkita 6 oylik nakladnoy. Tashkilot topilmasa yoki MoySklad rad etsa — zakaz tashkiloti qoladi (izohda ogohlantirish).
+
 Sozlamalar (ixtiyoriy): `LONG_SHELF_KEYWORDS` (`птичье молоко,пробиотик`), `LONG_SHELF_STATE` (`Не оплачено`), `LONG_SHELF_SPLIT=0` — o'chirish.
 MoySklad'da otgruzka holatlari orasida «Не оплачено» bo'lishi kerak, aks holda xabar chiqadi.
 

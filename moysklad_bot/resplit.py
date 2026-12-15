@@ -197,7 +197,8 @@ class Ctx:
 
 async def _org_account(org: dict) -> dict | None:
     try:
-        rows = (await api._request("GET", f"/entity/organization/{org['id']}/accounts")).get("rows", [])
+        oid = org.get("id") or org["meta"]["href"].rsplit("/", 1)[-1]
+        rows = (await api._request("GET", f"/entity/organization/{oid}/accounts")).get("rows", [])
     except api.MoySkladError:
         return None
     rows.sort(key=lambda a: not a.get("isDefault"))

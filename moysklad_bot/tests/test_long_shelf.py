@@ -54,18 +54,51 @@ class LongShelfTests(unittest.IsolatedAsyncioTestCase):
     def state_of(self, body):
         return body["state"]["meta"]["href"]
 
-    async def test_mixed_order_is_split_into_two_documents(self):
+    async def test_mixed_order_is_split_by_organization(self):
         demand = await self.ship([FANTA, MILK, PROB])
-        main, long = self.fake.posts
+        main, yog, ptich = self.fake.posts
         self.assertEqual([p["assortment"]["meta"]["href"].rsplit("/", 1)[-1] for p in main["positions"]], ["pf"])
-        self.assertEqual(sorted(p["assortment"]["meta"]["href"].rsplit("/", 1)[-1] for p in long["positions"]), ["pm", "pp"])
+        self.assertEqual([p["assortment"]["meta"]["href"].rsplit("/", 1)[-1] for p in yog["positions"]], ["pp"])
+        self.assertEqual([p["assortment"]["meta"]["href"].rsplit("/", 1)[-1] for p in ptich["positions"]], ["pm"])
+        self.assertEqual(yog["organization"]["meta"]["href"].rsplit("/", 1)[-1], "o1")        # yogurt — HASANOV GOODS
+        self.assertEqual(ptich["organization"]["meta"]["href"].rsplit("/", 1)[-1], "o2")      # птичье молоко — UNIGEL BIZNES
         self.assertEqual(self.state_of(main), "x/st2")                               # oddiy: «Точка»
-        self.assertEqual(self.state_of(long), "x/st-unpaid")                         # 6 oylik: «Не оплачено»
-        self.assertEqual(long["description"], "6 oylik tovar")
+        for long in (yog, ptich):
+            self.assertEqual(self.state_of(long), "x/st-unpaid")                     # 6 oylik: «Не оплачено»
+            self.assertEqual(long["description"], "6 oylik tovar")
+            self.assertEqual(long["customerOrder"], main["customerOrder"])           # hammasi shu zakazga bog'langan
         self.assertEqual(demand["name"], "1881")
         self.assertEqual(demand["_long"]["name"], "1882")
-        self.assertTrue(any("1882" in n and "alohida" in n for n in demand["_notes"]))
-        self.assertTrue(all(b["customerOrder"] == main["customerOrder"] for b in (main, long)))    # ikkalasi shu zakazga bog'langan
+        self.assertTrue(any("1882" in n and "1883" in n and "UNIGEL" in n and "alohida" in n for n in demand["_notes"]))
+
+    async def test_long_document_gets_new_org_account_when_org_changes(self):
+        await self.ship([FANTA, PROB, MILK])                                         # zakaz tashkiloti — UNIGEL BIZNES (o2)
+        main, yog, ptich = self.fake.posts
+        self.assertEqual(main["organization"]["meta"]["href"].rsplit("/", 1)[-1], "o2")
+        self.assertEqual(yog["organizationAccount"]["meta"]["href"], "acc-o1")        # tashkilot almashdi — uning hisob raqami
+        self.assertNotIn("organizationAccount", ptich)                               # o'sha tashkilot — avvalgidek
+        self.assertNotIn("organizationAccount", main)
+
+    async def test_missing_org_keeps_order_org_with_warning(self):
+        with patch.object(config, "LONG_SHELF_ORGS", [("пробиотик", "yo'q firma")]):
+            demand = await self.ship([FANTA, MILK, PROB])
+        main, long = self.fake.posts
+        self.assertEqual(long["organization"], main["organization"])
+        self.assertTrue(any("aniqlanmadi" in n for n in demand["_notes"]))
+
+    async def test_rejected_new_org_falls_back_to_order_org(self):
+        orig = api._request
+
+        async def req(method, path, *, params=None, json_body=None):
+            if method == "POST" and json_body["organization"]["meta"]["href"].endswith("/o1"):
+                raise api.MoySkladError("tashkilot mos emas")
+            return await orig(method, path, params=params, json_body=json_body)
+        api._request = req
+        self.addCleanup(lambda: setattr(api, "_request", orig))
+        demand = await self.ship([FANTA, PROB])
+        main, long = self.fake.posts
+        self.assertEqual(long["organization"], main["organization"])
+        self.assertTrue(any("yaratilmadi" in n and "zakaz tashkiloti" in n for n in demand["_notes"]))
 
     async def test_long_document_is_dated_by_shipping_day_not_order_day(self):
         self.fake.order = make_order(moment="2026-12-01 10:00:00")
@@ -76,7 +109,7 @@ class LongShelfTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(long["moment"].startswith("2026-12-15"))                     # 6 oylik — otgruzka kuni
 
     async def test_only_long_goods_make_one_unpaid_document(self):
-        demand = await self.ship([MILK, CAKE])
+        demand = await self.ship([MILK, CAKE])                                       # ikkalasi ham Unigel — bitta nakladnoy
         self.assertEqual(len(self.fake.posts), 1)
         self.assertEqual(self.state_of(self.fake.posts[0]), "x/st-unpaid")
         self.assertNotIn("_long", demand)

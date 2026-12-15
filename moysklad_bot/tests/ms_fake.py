@@ -106,6 +106,8 @@ class FakeMS:
                 {"name": 'ЧП "HASANOV GOODS"', "meta": meta("organization", "o1")},
                 {"name": 'ООО "UNIGEL BIZNES"', "meta": meta("organization", "o2")},
                 {"name": "Boshqa MCHJ", "meta": meta("organization", "o3")}]}
+        if method == "GET" and p.startswith("/entity/organization/") and p.endswith("/accounts"):
+            return {"rows": [{"isDefault": True, "meta": {"href": f"acc-{p.split('/')[-2]}"}}]}
         if method == "GET" and p == "/entity/store":
             return {"rows": [{"name": "Green life Склад", "meta": meta("store", "s1")},
                              {"name": "Сергили Склад", "meta": meta("store", "s2")}]}

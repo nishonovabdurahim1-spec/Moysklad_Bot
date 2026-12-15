@@ -315,6 +315,8 @@ def build_demand_body(ctx: dict, state_meta: dict, payment_attr: dict | None) ->
         "applicable": True,                      # «Проведено» — qoldiqni kamaytiradi
         "state": {"meta": state_meta},           # «Точка»
     }
+    if ctx.get("_org_account"):
+        body["organizationAccount"] = ctx["_org_account"]
     if payment_attr:
         body["attributes"] = [payment_attr]
     for key in ("vatEnabled", "vatIncluded"):
@@ -485,7 +487,14 @@ async def create_shipment(order_id: str, store_id: str | None = None,
         docs.append((ctx, state_meta, moment or business_moment(ctx["order"].get("moment")), "", False))    # qo'lda tanlangan bo'lmasa — zakaz sanasi qoidasi
     if long_pos:
         long_state = await get_demand_state_meta(config.LONG_SHELF_STATE)
-        docs.append(({**ctx, "positions": long_pos}, long_state, moment or business_moment(_now_msk_str()), "6 oylik tovar", True))   # sana — otgruzka kuni
+        groups, warn = await long_org_groups(ctx, long_pos)        # yogurt -> Hasanov Goods, птичье молоко -> Unigel Biznes
+        if warn:
+            notes = notes + [warn]
+        for target, gpos in groups:
+            dctx = {**ctx, "positions": gpos}
+            if target and target[0]["meta"]["href"] != ctx["org"]["meta"]["href"]:
+                dctx["org"], dctx["_org_account"] = target[0], target[1]
+            docs.append((dctx, long_state, moment or business_moment(_now_msk_str()), "6 oylik tovar", True))   # sana — otgruzka kuni
     created: list[dict] = []
     for dctx, st, mom, desc, is_long in docs:
         body = build_demand_body(dctx, st, payment_attr)
@@ -498,6 +507,14 @@ async def create_shipment(order_id: str, store_id: str | None = None,
             try:
                 created.append(await post_demand(body))
             except api.MoySkladError as e:
+                if is_long and dctx["org"] is not ctx["org"]:
+                    # boshqa tashkilot nomidan rad etildi — zakaz tashkiloti bilan qayta urinamiz (otgruzka to'xtab qolmasin)
+                    logger.warning("6 oylik nakladnoy %s nomidan rad etildi (%s), zakaz tashkiloti bilan", dctx["org"].get("name"), e)
+                    body["organization"] = {"meta": ctx["org"]["meta"]}
+                    body.pop("organizationAccount", None)
+                    created.append(await post_demand(body))
+                    notes = notes + [f"⚠️ 6 oylik nakladnoy {dctx['org'].get('name', '?')} nomidan yaratilmadi ({e}) — zakaz tashkiloti qoldi"]
+                    continue
                 base = dctx.get("_base_positions")
                 if is_long or base is None or len(dctx["positions"]) == len(base):
                     raise
@@ -511,11 +528,13 @@ async def create_shipment(order_id: str, store_id: str | None = None,
                 raise
             await _rollback(created, e)                    # ikkinchi hujjat yaratilmadi — birinchisini ham o'chiramiz (qayta urinish toza bo'lsin)
     demand = created[0]
-    if len(created) == 2:
-        notes = notes + [f"📦 6 oylik tovar alohida nakladnoyda: {created[1].get('name', '?')} («{config.LONG_SHELF_STATE}»)"]
-        demand["_long"] = {"id": created[1].get("id"), "name": created[1].get("name")}
+    longs = [(c, d[0]) for c, d in zip(created, docs) if d[4]]
+    desc_l = ", ".join(f"{c.get('name', '?')} ({dc['org'].get('name', '?')})" for c, dc in longs)
+    if longs and not docs[0][4]:
+        notes = notes + [f"📦 6 oylik tovar alohida nakladnoyda: {desc_l} («{config.LONG_SHELF_STATE}»)"]
+        demand["_long"] = {"id": longs[0][0].get("id"), "name": longs[0][0].get("name")}
     elif long_pos:
-        notes = notes + [f"📦 Faqat 6 oylik tovar: nakladnoy «{config.LONG_SHELF_STATE}» holatida, sana — otgruzka kuni"]
+        notes = notes + [f"📦 Faqat 6 oylik tovar: nakladnoy «{config.LONG_SHELF_STATE}» holatida, sana — otgruzka kuni: {desc_l}"]
     if notes:
         demand["_notes"] = notes
         logger.info("Izoh bo'yicha (%s): %s", ctx["order"].get("name"), "; ".join(notes))
@@ -547,6 +566,7 @@ async def split_long_positions(ctx: dict) -> tuple[list[dict], list[dict]]:
     names = {((r.get("assortment") or {}).get("meta") or {}).get("href"): (r.get("assortment") or {}).get("name")
              for r in ctx.get("rows") or []}
     rest, long_pos = [], []
+    cache = ctx.setdefault("_pos_names", {})
     for pos in ctx["positions"]:
         href = (pos.get("assortment", {}).get("meta") or {}).get("href")
         name = names.get(href)
@@ -555,8 +575,32 @@ async def split_long_positions(ctx: dict) -> tuple[list[dict], list[dict]]:
                 name = (await api._request("GET", href)).get("name")
             except api.MoySkladError:
                 name = None
+        cache[href] = name
         (long_pos if is_long_shelf(name) else rest).append(pos)
     return rest, long_pos
+
+
+async def long_org_groups(ctx: dict, long_pos: list[dict]) -> tuple[list[tuple], str | None]:
+    """6 oylik qatorlarni tovariga qarab tashkilot bo'yicha guruhlaydi (config.LONG_SHELF_ORGS, qoidalar resplit.py da).
+    [((tashkilot, hisob)|None, qatorlar)], ogohlantirish. Tashkilot topilmasa — bitta guruh, zakaz tashkiloti."""
+    import resplit                                         # resplit autoship'ni import qiladi — shu yerda, aylana bo'lmasin
+    if not config.LONG_SHELF_ORGS:
+        return [(None, long_pos)], None
+    try:
+        rctx = await resplit.make_ctx()
+    except (resplit.ResplitError, api.MoySkladError) as e:
+        logger.warning("6 oylik tovar tashkiloti aniqlanmadi: %s", e)
+        return [(None, long_pos)], f"⚠️ 6 oylik tovar tashkiloti aniqlanmadi — zakaz tashkiloti qoldi ({e})"
+    names = ctx.get("_pos_names") or {}
+    out: dict[str, list] = {}
+    tgt: dict[str, tuple | None] = {}
+    for pos in long_pos:
+        t = rctx.target_of(names.get((pos.get("assortment", {}).get("meta") or {}).get("href")))
+        key = t[0]["meta"]["href"] if t else ""
+        out.setdefault(key, []).append(pos)
+        tgt[key] = t
+    order = [o["meta"]["href"] for _, o, _ in rctx.targets] + [""]
+    return [(tgt[k], out[k]) for k in sorted(out, key=order.index)], None
 
 
 async def _rollback(created: list[dict], err: Exception) -> None:
