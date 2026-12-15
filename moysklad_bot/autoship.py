@@ -509,7 +509,7 @@ async def create_shipment(order_id: str, store_id: str | None = None,
             dctx = {**ctx, "positions": gpos}
             if target and target[0]["meta"]["href"] != ctx["org"]["meta"]["href"]:
                 dctx["org"], dctx["_org_account"] = target[0], target[1]
-            docs.append((dctx, long_state, moment or business_moment(_now_msk_str()), "6 oylik tovar", True))   # sana — otgruzka kuni
+            docs.append((dctx, long_state, moment or business_moment(_now_msk_str()), None, True))   # izohga hech narsa yozilmaydi   # sana — otgruzka kuni
     created: list[dict] = []
     for dctx, st, mom, desc, is_long in docs:
         body = build_demand_body(dctx, st, payment_attr)
@@ -520,14 +520,15 @@ async def create_shipment(order_id: str, store_id: str | None = None,
         logger.info("Otgruzka yaratilmoqda: buyurtma %s%s", ctx["order"].get("name"), " (6 oylik)" if is_long else "")
         try:
             try:
-                try:
-                    created.append(await post_demand(body))
-                except api.MoySkladError as e0:
-                    if not _is_concurrency(e0):
-                        raise
-                    logger.warning("MoySklad parallel so'rov xatosi, qayta urinamiz: %s", e0)
-                    await asyncio.sleep(2)
-                    created.append(await post_demand(body))         # xuddi shu hujjat — bir marta qayta
+                for attempt in range(4):                            # 412/1065 parallel xato — xuddi shu hujjat bilan qayta
+                    try:
+                        created.append(await post_demand(body))
+                        break
+                    except api.MoySkladError as e0:
+                        if not _is_concurrency(e0) or attempt == 3:
+                            raise
+                        logger.warning("MoySklad parallel so'rov xatosi (%d), qayta urinamiz: %s", attempt + 1, e0)
+                        await asyncio.sleep(2 * (attempt + 1))
             except api.MoySkladError as e:
                 if is_long and dctx["org"] is not ctx["org"]:
                     # boshqa tashkilot nomidan rad etildi — zakaz tashkiloti bilan qayta urinamiz (otgruzka to'xtab qolmasin)

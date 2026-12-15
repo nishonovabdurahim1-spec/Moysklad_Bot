@@ -16,7 +16,6 @@ import moysklad_api as api
 logger = logging.getLogger(__name__)
 
 _DATE_RE = re.compile(r"^(\d{1,2})[./](\d{1,2})[./](\d{4})$|^(\d{4})-(\d{2})-(\d{2})$")
-LONG_DESCRIPTION = "6 oylik tovar"
 MAX_DEMANDS = 300
 
 
@@ -368,7 +367,6 @@ def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict, target=N
         "store": {"meta": src["store"]["meta"]},
         "moment": (src.get("moment") or "")[:19] or None,
         "state": {"meta": state_meta},
-        "description": LONG_DESCRIPTION,
         "applicable": bool(src.get("applicable", True)),
         "positions": [clean_position(p) for p in long_rows],
     }

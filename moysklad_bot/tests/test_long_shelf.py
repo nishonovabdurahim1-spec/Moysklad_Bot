@@ -65,7 +65,7 @@ class LongShelfTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state_of(main), "x/st2")                               # oddiy: «Точка»
         for long in (yog, ptich):
             self.assertEqual(self.state_of(long), "x/st-unpaid")                     # 6 oylik: «Не оплачено»
-            self.assertEqual(long["description"], "6 oylik tovar")
+            self.assertNotIn("description", long)
             self.assertEqual(long["customerOrder"], main["customerOrder"])           # hammasi shu zakazga bog'langan
         self.assertEqual(demand["name"], "1881")
         self.assertEqual(demand["_long"]["name"], "1882")

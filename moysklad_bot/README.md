@@ -234,7 +234,7 @@ API (faqat admin): `GET/POST/DELETE /api/comment-aliases`.
 ### 📦 6 oylik mahsulotlar — alohida nakladnoy
 
 «свои» guruhidagi tochkalar zakazida nomida **«Птичье молоко»** yoki **«Пробиотик»** bor tovar (Торт Птичье молоко ham) bo'lsa, otgruzka avtomatik **ikkiga bo'linadi**:
-oddiy tovarlar — odatdagi nakladnoy («Точка», zakaz sanasi), 6 oylik tovarlar — **alohida nakladnoy**: holati **«Не оплачено»**, izohi «6 oylik tovar»,
+oddiy tovarlar — odatdagi nakladnoy («Точка», zakaz sanasi), 6 oylik tovarlar — **alohida nakladnoy**: holati **«Не оплачено»** (izohga hech narsa yozilmaydi),
 sanasi — **otgruzka qilingan kun**. Zakazda faqat 6 oylik tovar bo'lsa — bitta nakladnoy («Не оплачено»). Ikkalasi bir zakazga bog'langan.
 Ikkinchi nakladnoy yaratilmasa, birinchisi ham o'chiriladi (qayta urinish toza bo'lsin); o'chirib bo'lmasa, qaysi nakladnoy qolgani xabarda aytiladi.
 Mini App, Telegram tugmasi va avto-otgruzka — hammasida bir xil ishlaydi. Viloyat va Excel buyurtmalarga tegmaydi.
@@ -435,7 +435,7 @@ MoySklad'da allaqachon yaratilgan nakladnoylar ichidagi «Птичье моло�
 
 1. Bot kontragentni topadi (bir nechta bo'lsa — aniqroq yozishni so'raydi) va davrdagi (Toshkent sanasi bilan) nakladnoylarni tekshiradi. Sanalar berilmasa — oxirgi 6 oy.
 2. **Ko'rib chiqish** chiqadi (hech narsa o'zgarmaydi): qaysi nakladnoyda qaysi tovar ajraladi. «✅ Ajratish» bosilgandagina ishlaydi.
-3. Har bir nakladnoy uchun: asl nakladnoyda faqat qolgan tovarlar qoladi (raqam, holat, sana o'zgarmaydi); 6 oylik tovarlar uchun **yangi nakladnoy** — xuddi shu sana-vaqt, shu zakazga bog'langan, holati `LONG_SHELF_STATE` («Не оплачено»), izohi «6 oylik tovar».
+3. Har bir nakladnoy uchun: asl nakladnoyda faqat qolgan tovarlar qoladi (raqam, holat, sana o'zgarmaydi); 6 oylik tovarlar uchun **yangi nakladnoy** — xuddi shu sana-vaqt, shu zakazga bog'langan, holati `LONG_SHELF_STATE` («Не оплачено»), izoh bo'sh.
 
 **Tashkilot** (`LONG_SHELF_ORGS`, standart `пробиотик=hasanov goods;птичье молоко=unigel biznes`): yangi nakladnoy tovariga qarab shu tashkilot nomidan, uning asosiy hisob raqami bilan yaratiladi; ikkala tovar bo'lsa — ikkita nakladnoy. Faqat 6 oylik tovarli nakladnoyda (🔄) holat «Не оплачено» ga, tashkilot tovariga moslab o'zgartiriladi (ikki tashkilot tovari bo'lsa — ajratiladi; eski tashkilot shartnomasi mos kelmasa olib tashlanadi). Tashkilot topilmasa hech narsa o'zgartirilmaydi.
 

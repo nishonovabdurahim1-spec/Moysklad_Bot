@@ -311,7 +311,7 @@ class ApplyTests(Base):
             self.assertEqual(new["state"]["meta"]["href"], "x/st-unpaid")
             self.assertEqual(new["moment"], "2026-12-09 21:38:00")                # xuddi shu sana-vaqt
             self.assertEqual(new["customerOrder"]["meta"]["href"], "https://x/entity/customerorder/co-a")
-            self.assertEqual(new["description"], "6 oylik tovar")
+            self.assertNotIn("description", new)
             self.assertTrue(new["applicable"])
             self.assertEqual(new["attributes"], [{"meta": {"href": "https://x/attr/pay"}, "value": {"meta": {"href": "https://x/v/cash"}}}])
         self.assertEqual(ptich["positions"][0]["quantity"], 5)
