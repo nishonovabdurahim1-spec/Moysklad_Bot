@@ -253,3 +253,16 @@ TG_SESSION = os.getenv("TG_SESSION", "").strip()
 # qayta ishga tushirib olinadi. Har biri ham profilga TO'LIQ kirish kaliti.
 TG_SESSION_2 = os.getenv("TG_SESSION_2", "").strip()
 TG_SESSION_3 = os.getenv("TG_SESSION_3", "").strip()
+
+# --- Excel buyurtmalar (do'kon zanjiri, masalan «Теген»): fayl -> kontragent -> zakaz -> otgruzka ---
+EXCEL_ORG_KEYWORDS = [k.strip().lower() for k in os.getenv("EXCEL_ORG_KEYWORDS", "unigel").split(",") if k.strip()]   # «Поставщик» mos kelmasa
+EXCEL_STORE_KEYWORD = os.getenv("EXCEL_STORE_KEYWORD", "").strip().lower()        # bo'sh = standart otgruzka ombori (SHIP_STORE_KEYWORD)
+EXCEL_DEMAND_STATE = os.getenv("EXCEL_DEMAND_STATE", "").strip()                  # bo'sh = standart otgruzka holati
+EXCEL_TAG = os.getenv("EXCEL_TAG", "").strip()                                    # yangi kontragentga qo'yiladigan teg; bo'sh = fayldagi «Компания»
+
+# --- 6 oylik mahsulotlar («Птичье молоко», «Пробиотик»...): «свои» tochkalar zakazida ular alohida nakladnoyga ajratiladi ---
+# Nomida shu so'zlardan biri bor tovar «uzoq muddatli» hisoblanadi. Alohida nakladnoy: LONG_SHELF_STATE holati («Не оплачено»),
+# sana — otgruzka qilingan kun. O'chirish: LONG_SHELF_SPLIT=0
+LONG_SHELF_SPLIT = os.getenv("LONG_SHELF_SPLIT", "1").strip().lower() not in ("0", "false", "no", "off", "")
+LONG_SHELF_KEYWORDS = [k.strip().lower() for k in os.getenv("LONG_SHELF_KEYWORDS", "птичье молоко,пробиотик").split(",") if k.strip()]
+LONG_SHELF_STATE = os.getenv("LONG_SHELF_STATE", "Не оплачено").strip()

@@ -9,6 +9,8 @@ from .guruh import router as guruh_router
 from .setup import router as setup_router
 from .ship_cb import router as ship_router
 from .start import router as start_router
+from .excel_order import router as excel_router
+from .resplit import router as resplit_router
 from .viloyat_chat import router as viloyat_router
 from .zaxira import router as zaxira_router
 from .qarz import router as qarz_router
@@ -19,4 +21,4 @@ from .zakaz import router as zakaz_router
 # guruh_router birinchi: kuzatiladigan guruhlardagi xabarlarni boshqalardan oldin oladi.
 # Tartib muhim: zakaz_router (umumiy matn/rasm ushlovchi) eng oxirida bo'lsin,
 # aks holda u boshqa buyruqlar va FSM holatlarini "yutib" yuborishi mumkin.
-all_routers = [guruh_router, start_router, setup_router, select_router, manual_router, ship_router, balans_router, zaxira_router, ai_test_router, ostatka_router, viloyat_router, qarz_router, kamqoldi_router, quti_router, chain_router, zakaz_router]
+all_routers = [guruh_router, start_router, setup_router, select_router, manual_router, ship_router, balans_router, zaxira_router, ai_test_router, ostatka_router, resplit_router, viloyat_router, qarz_router, kamqoldi_router, quti_router, chain_router, excel_router, zakaz_router]
