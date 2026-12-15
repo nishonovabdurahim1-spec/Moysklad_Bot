@@ -35,6 +35,12 @@ def setup(monkeypatch):
     monkeypatch.setattr(api, "search_products", sp)
     monkeypatch.setattr(api, "search_counterparty", sc)
 
+    import customers
+
+    async def no_names():
+        return {}
+    monkeypatch.setattr(customers, "counterparty_names", no_names)
+
 
 def wb(text, branch="ЗОМИН", warnings=()):
     return {"branch": branch, "date": "2026-12-10", "text": text, "rows": [], "grand_total": None, "warnings": list(warnings)}
@@ -211,3 +217,67 @@ def test_create_group_reports_real_number_from_moysklad(monkeypatch):
     out = asyncio.run(viloyat_doc.create_group("kond", lines, {"id": "c1", "name": "Жиззах"}, "2026-11-30", 1))
     assert out["name"] == "19311" and out["date"] == "30.11.2026 10:01" and out["state"] == "Не оплачено"
     assert out["org"] == "UNIGEL BIZNES" and out["items"][0]["name"] == "Чизкейк"
+
+
+# --- Kontragent topilmaganda: o'xshash nomlar tugma bo'lib chiqadi ---
+def _names(monkeypatch, names):
+    import customers
+
+    async def cn():
+        return names
+    monkeypatch.setattr(customers, "counterparty_names", cn)
+
+
+def test_agent_fuzzy_picker_when_search_misses(monkeypatch):
+    _names(monkeypatch, {"k1": "Кухон Чархи (Наманган)", "k2": "Зомин филиал", "k3": "Кокон Навои"})
+    calls = []
+
+    async def full(method, path, **kw):
+        calls.append(path)
+        return {"priceType": {"name": "Вилоят"}}
+    monkeypatch.setattr(api, "_request", full)
+    m = msg()
+    sid = "s1"
+    vc._SESS[sid] = {"user": 1, "created": __import__("time").time(), "branch": "КУХОН ЧАРХИЙ", "date": "2026-12-15",
+                     "text": "КОШИК КИЧ 1 5000", "branch0": "КУХОН ЧАРХИЙ", "learn": False, "note": "", "picks": {},
+                     "skipped": set(), "agent_id": None, "done": {}, "busy": False, "warnings": []}
+    asyncio.run(vc._send(m, sid))
+    text, btns = last(m)
+    assert "Qaysi kontragent" in text
+    assert btns[0] == ("🏪 Кухон Чархи (Наманган)", f"va:{sid}:0")
+    assert all("Зомин" not in b[0] for b in btns)
+    # tugmani bosish — tanlanadi va eslab qolinadi, narx turi olinadi
+    c = cb(f"va:{sid}:0")
+    asyncio.run(vc.cb_agent(c))
+    t, _ = shown(c)
+    assert "Кухон Чархи (Наманган)" in t
+    assert calls == ["/entity/counterparty/k1"]
+    assert any(b["alias"] == "КУХОН ЧАРХИЙ" and b["agent"] == "Кухон Чархи (Наманган)" for b in database.vil_branches_all())
+
+
+def test_agent_fuzzy_is_never_auto_picked(monkeypatch):
+    _names(monkeypatch, {"k1": "Кухон Чархи"})
+    res = asyncio.run(viloyat.preview("КУХОН ЧАРХИЙ", "КОШИК КИЧ 1 5000"))
+    assert res["agent"] is None
+    assert [a["name"] for a in res["agents"]] == ["Кухон Чархи"]
+
+
+def test_agent_fuzzy_latin_and_word_order(monkeypatch):
+    _names(monkeypatch, {"k1": "Kuxon Charxiy", "k2": "Чархий Кухон", "k3": "Самарканд Сиёб"})
+    got = [a["name"] for a in asyncio.run(viloyat.find_agents("КУХОН ЧАРХИЙ"))]
+    assert set(got) == {"Kuxon Charxiy", "Чархий Кухон"}
+
+
+def test_agent_typed_part_gives_buttons(monkeypatch):
+    _names(monkeypatch, {"k1": "Кухон Чархи (Наманган)", "k2": "Чархи Бозор"})
+    got = [a["name"] for a in asyncio.run(viloyat.find_agents("чархи"))]
+    assert "Кухон Чархи (Наманган)" in got and "Чархи Бозор" in got
+
+
+def test_agent_names_error_keeps_old_message(monkeypatch):
+    import customers
+
+    async def boom():
+        raise RuntimeError("net")
+    monkeypatch.setattr(customers, "counterparty_names", boom)
+    assert asyncio.run(viloyat.find_agents("ЯНГИ ФИЛИАЛ")) == []

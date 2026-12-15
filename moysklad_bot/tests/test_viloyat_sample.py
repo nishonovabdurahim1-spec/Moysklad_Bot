@@ -51,6 +51,12 @@ def setup(monkeypatch):
     monkeypatch.setattr(api, "search_products", sp)
     monkeypatch.setattr(api, "search_counterparty", sc)
 
+    import customers
+
+    async def no_names():
+        return {}
+    monkeypatch.setattr(customers, "counterparty_names", no_names)
+
     async def read(img, mt="image/jpeg"):
         return waybill.build(PARSED)
     monkeypatch.setattr(waybill, "read", read)

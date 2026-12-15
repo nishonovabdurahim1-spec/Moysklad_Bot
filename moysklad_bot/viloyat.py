@@ -13,6 +13,9 @@ import config
 import database
 import feedup
 import moysklad_api as api
+import logging
+
+logger = logging.getLogger(__name__)
 
 _SEED = Path(__file__).with_name("viloyat_seed.json")
 _TTL = 600
@@ -164,22 +167,67 @@ def _price(prod: dict, manual: float | None, agent_pt: str) -> tuple[float, str]
     return prod["price"], "oddiy narx"
 
 
+_UZ = str.maketrans({"ў": "у", "қ": "к", "ғ": "г", "ҳ": "х"})
+
+
+def _akey(s: str) -> str:
+    """Kontragent nomi kaliti: key() + o'zbek kirill harflari (ў қ ғ ҳ) rus harflariga, qavs ichidagisiz emas."""
+    return key((s or "").lower().translate(_UZ))
+
+
+def _agent_score(qk: str, nk: str) -> float:
+    """Filial nomi va kontragent nomi qanchalik o'xshash (0..1). So'zma-so'z ham solishtiriladi:
+    «кухон чархий» ~ «Кухон Чархи (Наманган)», «чархий кухон» ~ «Кухон Чархий»."""
+    if not qk or not nk:
+        return 0.0
+    if nk == qk:
+        return 1.0
+    sc = max(_ratio(qk, nk), 0.7 if qk in nk else 0.0)
+    qw = [w for w in qk.split() if len(w) >= 3]
+    nw = nk.split()
+    if qw and nw:
+        per = [max(SequenceMatcher(None, w, x).ratio() for x in nw) for w in qw]
+        sc = max(sc, 0.95 * sum(per) / len(per))
+    return sc
+
+
+def _agent_row(r: dict, sc: float) -> dict:
+    return {"id": r.get("id") or r["meta"]["href"].rsplit("/", 1)[-1].split("?")[0], "name": r.get("name", "?"),
+            "price_type": (r.get("priceType") or {}).get("name") or "", "score": round(sc, 3)}
+
+
+async def _local_agents(qk: str, skip: set[str]) -> list[dict]:
+    """MoySklad qidiruvi aniq topmaganda: barcha kontragent nomlari (1 soat keshda) orasidan o'xshashlarini topadi."""
+    import customers
+    try:
+        names = await customers.counterparty_names()
+    except Exception as e:  # tarmoq xatosi — tanlovsiz davom etamiz
+        logger.warning("Kontragentlar ro'yxati olinmadi: %s", e)
+        return []
+    out = []
+    for cid, name in names.items():
+        if cid in skip:
+            continue
+        sc = _agent_score(qk, _akey(name))
+        if sc >= 0.6:
+            out.append({"id": cid, "name": name, "price_type": "", "score": round(sc, 3), "local": True})
+    return out
+
+
 async def find_agents(text: str) -> list[dict]:
-    """Filial → MoySklad kontragentlari. Avval lug'atdagi nom, bo'lmasa kiritilgan matn bo'yicha qidiriladi."""
+    """Filial → MoySklad kontragentlari. Avval lug'atdagi nom, bo'lmasa kiritilgan matn bo'yicha qidiriladi.
+    MoySklad qidiruvi yaqin nom topmasa, barcha kontragentlar orasidan o'xshashlari tanlov uchun beriladi."""
     text = (text or "").strip()
     if not text:
         return []
     branches = database.vil_branches_all()
     br = next((b for b in branches if key(b["alias"]) == key(text)), None)
     query = (br["agent"] if br and br["agent"] else text)
+    qk = _akey(query)
     rows = await api.search_counterparty(query, limit=30)
-    qk = key(query)
-    out = []
-    for r in rows:
-        nk = key(r.get("name", ""))
-        sc = 1.0 if nk == qk else max(_ratio(qk, nk), 0.7 if qk and qk in nk else 0)
-        out.append({"id": r.get("id") or r["meta"]["href"].rsplit("/", 1)[-1].split("?")[0], "name": r.get("name", "?"),
-                    "price_type": (r.get("priceType") or {}).get("name") or "", "score": round(sc, 3)})
+    out = [_agent_row(r, _agent_score(qk, _akey(r.get("name", "")))) for r in rows]
+    if not any(c["score"] >= 0.9 for c in out):
+        out += await _local_agents(qk, {c["id"] for c in out})
     out.sort(key=lambda x: -x["score"])
     return [c for c in out[:6] if c["score"] >= 0.5]
 
@@ -191,8 +239,17 @@ async def preview(branch: str, text: str, picks: dict | None = None, agent_id: s
     by_alias = {a["alias"]: a for a in aliases}
     agents = await find_agents(branch) if branch.strip() else []
     agent = next((a for a in agents if a["id"] == agent_id), None) if agent_id else None
-    if not agent and agents and (agents[0]["score"] >= 0.999 or len(agents) == 1 or agents[0]["score"] - agents[1]["score"] >= 0.1):
+    # Umumiy ro'yxatdan (taxminiy) topilganini o'zi tanlamaydi — foydalanuvchi tugma bilan tanlaydi
+    if not agent and agents and (agents[0]["score"] >= 0.999 or (not agents[0].get("local") and (
+            len(agents) == 1 or agents[0]["score"] - agents[1]["score"] >= 0.1))):
         agent = agents[0]
+    if agent and agent.get("local") and not agent.get("price_type"):
+        try:  # umumiy ro'yxatdan tanlangan kontragentning narx turini olamiz
+            full = await api._request("GET", f"/entity/counterparty/{agent['id']}")
+            agent["price_type"] = (full.get("priceType") or {}).get("name") or ""
+        except Exception as e:
+            logger.warning("Kontragent narx turi olinmadi (%s): %s", agent["id"], e)
+        agent["local"] = False
     pt = (agent or {}).get("price_type", "")
     out, total = [], 0.0
     for ln in feedup.parse_lines(text):

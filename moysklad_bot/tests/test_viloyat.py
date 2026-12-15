@@ -34,6 +34,12 @@ def fake(monkeypatch):
     monkeypatch.setattr(api, "search_products", sp)
     monkeypatch.setattr(api, "search_counterparty", sc)
 
+    import customers
+
+    async def no_names():
+        return {}
+    monkeypatch.setattr(customers, "counterparty_names", no_names)
+
 
 def run(branch, text, **kw):
     return asyncio.run(viloyat.preview(branch, text, **kw))

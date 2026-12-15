@@ -171,7 +171,9 @@ async def _view(sid: str, user_id: int) -> tuple[str, object]:
             parts.append("❓ Qaysi kontragent? Tanlang yoki nomini yozing:")
             opts += [(f"🏪 {c['name']}", f"va:{sid}:{k}") for k, c in enumerate(cands[:6])]
         else:
-            parts.append(f"❓ «{esc(s['branch'])}» bo'yicha kontragent topilmadi.\nKontragent (filial) nomini yozing.")
+            parts.append(f"❓ «{esc(s['branch'])}» bo'yicha kontragent topilmadi.\n"
+                         "Kontragent nomini yozing — to'liq bo'lmasa ham bo'ladi (masalan, bitta so'zi), "
+                         "bot o'xshashlarini tugma qilib chiqaradi.")
         _set_await(user_id, sid, "agent")
     elif problems:
         i, ln = problems[0]
