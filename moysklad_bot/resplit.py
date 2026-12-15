@@ -143,8 +143,14 @@ def _paid(d: dict) -> float:
     return float(d.get("payedSum") or 0)
 
 
+def _state_href(d: dict) -> str:
+    return ((d.get("state") or {}).get("meta") or {}).get("href", "")
+
+
 async def build_plan(agent: dict, start: date, end: date) -> list[dict]:
-    """Har bir nakladnoy uchun: {id, name, moment, kind, long:[(nom, miqdor)], paid}. kind: split | only_long | none | paid"""
+    """Har bir nakladnoy uchun: {id, name, moment, kind, long:[(nom, miqdor)], paid, restate}. kind: split | only_long | paid
+    restate=True — faqat 6 oylik tovarli nakladnoy hali LONG_SHELF_STATE holatida emas (tasdiqlansa holati o'zgartiriladi)."""
+    long_href = (await _long_state()).get("href", "")
     plan = []
     for d in await list_demands(agent, start, end):
         rows = await positions_of(d["id"])
@@ -153,6 +159,7 @@ async def build_plan(agent: dict, start: date, end: date) -> list[dict]:
             continue
         kind = "paid" if _paid(d) > 0 else ("only_long" if not rest else "split")
         plan.append({"id": d["id"], "name": d.get("name", "?"), "moment": d.get("moment"), "kind": kind, "paid": _paid(d),
+                     "restate": kind == "only_long" and _state_href(d) != long_href,
                      "long": [((p["assortment"].get("name") or "?"), p.get("quantity", 0)) for p in long_],
                      "sum": sum(p.get("quantity", 0) * p.get("price", 0) for p in long_) / 100})
     return plan
@@ -162,20 +169,34 @@ def _qty(q: float) -> str:
     return str(int(q)) if float(q).is_integer() else f"{q:g}"
 
 
+def _money(x: float) -> str:
+    return f"{x:,.0f}".replace(",", " ")
+
+
 def format_plan(agent_name: str, start: date, end: date, plan: list[dict]) -> str:
     todo = [p for p in plan if p["kind"] == "split"]
+    restate = [p for p in plan if p.get("restate")]
+    st = _h(config.LONG_SHELF_STATE)
     lines = [f"📦 <b>{_h(agent_name)}</b> · {start:%d.%m.%Y} — {end:%d.%m.%Y}"]
     if not plan:
         return lines[0] + "\n\nBu davrda 6 oylik tovarli nakladnoy topilmadi."
-    lines.append(f"6 oylik tovar bor nakladnoy: {len(plan)} ta; ajratiladi: <b>{len(todo)}</b> ta → {len(todo)} ta yangi nakladnoy («{_h(config.LONG_SHELF_STATE)}»)\n")
+    head = f"6 oylik tovar bor nakladnoy: {len(plan)} ta; ajratiladi: <b>{len(todo)}</b> ta → {len(todo)} ta yangi nakladnoy («{st}»)"
+    if restate:
+        head += f"; holati «{st}» ga o'tkaziladi: <b>{len(restate)}</b> ta"
+    lines.append(head + "\n")
     mark = {"split": "✂️", "only_long": "➖", "paid": "💳"}
     for p in plan[:40]:
         items = ", ".join(f"{_h(n)} ×{_qty(q)}" for n, q in p["long"][:4]) + (f" …+{len(p['long']) - 4}" if len(p["long"]) > 4 else "")
-        note = {"only_long": " — faqat 6 oylik tovar, ajratilmaydi", "paid": f" — to'langan ({p['paid'] / 100:,.0f}), o'tkazib yuboriladi".replace(",", " ")}.get(p["kind"], "")
-        lines.append(f"{mark[p['kind']]} № {_h(p['name'])} · {_tash(p['moment'])}{note}\n    {items}")
+        if p["kind"] == "only_long":
+            note = f" — faqat 6 oylik tovar, holati «{st}» ga o'tkaziladi" if p.get("restate") else f" — faqat 6 oylik tovar, holati allaqachon «{st}»"
+        else:
+            note = {"paid": f" — to'langan ({_money(p['paid'] / 100)}), o'tkazib yuboriladi"}.get(p["kind"], "")
+        m = "🔄" if p.get("restate") else mark[p["kind"]]
+        lines.append(f"{m} № {_h(p['name'])} · {_tash(p['moment'])}{note}\n    {items} · {_money(p.get('sum', 0))} so'm")
     if len(plan) > 40:
         lines.append(f"… yana {len(plan) - 40} ta")
-    lines.append("\nAjratilganda: asl nakladnoyda 6 oylik tovar qolmaydi (raqam, holat, sana o'zgarmaydi); yangi nakladnoy — xuddi shu sana-vaqt va shu zakazga bog'langan.")
+    lines.append("\nAjratilganda: asl nakladnoyda 6 oylik tovar qolmaydi (raqam, holat, sana o'zgarmaydi); yangi nakladnoy — xuddi shu sana-vaqt va shu zakazga bog'langan."
+                 + (f" Holati o'zgaradigan nakladnoyda faqat holat o'zgaradi (tovar, sana, summa o'zgarmaydi)." if restate else ""))
     return "\n".join(lines)
 
 
@@ -254,12 +275,34 @@ async def split_one(demand_id: str, state_meta: dict) -> dict:
     return {"status": "done", "name": name, "new": new.get("name", "?"), "text": f"→ yangi № {new.get('name', '?')}"}
 
 
-async def apply(demand_ids: list[str]) -> list[dict]:
+async def restate_one(demand_id: str, state_meta: dict) -> dict:
+    """Faqat 6 oylik tovarli nakladnoyning holatini LONG_SHELF_STATE ga o'tkazadi (boshqa hech narsa o'zgarmaydi)."""
+    src = await api._request("GET", f"/entity/demand/{demand_id}")
+    name = src.get("name", "?")
+    if _paid(src) > 0:
+        return {"status": "skipped", "name": name, "text": "to'langan nakladnoy — tegilmadi"}
+    rest, long_ = split_rows(await positions_of(demand_id))
+    if not long_ or rest:
+        return {"status": "skipped", "name": name, "text": "endi faqat 6 oylik tovar emas — tegilmadi"}
+    if _state_href(src) == state_meta.get("href"):
+        return {"status": "skipped", "name": name, "text": f"holati allaqachon «{config.LONG_SHELF_STATE}»"}
+    try:
+        await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"state": {"meta": state_meta}})
+    except api.MoySkladError as e:
+        return {"status": "error", "name": name, "text": f"holatni o'zgartirib bo'lmadi ({e})"}
+    back = await api._request("GET", f"/entity/demand/{demand_id}")
+    if _state_href(back) != state_meta.get("href"):
+        return {"status": "error", "name": name, "text": "holat o'zgarmadi (MoySklad qaytarib o'qilganda)"}
+    return {"status": "done", "name": name, "text": f"holati → «{config.LONG_SHELF_STATE}»"}
+
+
+async def apply(demand_ids: list[str], restate_ids: list[str] | tuple = ()) -> list[dict]:
     state_meta = await _long_state()
     results = []
-    for did in demand_ids:                                   # ketma-ket: MoySklad so'rov limiti va xavfsizlik
+    jobs = [(did, split_one) for did in demand_ids] + [(did, restate_one) for did in restate_ids]
+    for did, fn in jobs:                                     # ketma-ket: MoySklad so'rov limiti va xavfsizlik
         try:
-            results.append(await split_one(did, state_meta))
+            results.append(await fn(did, state_meta))
         except Exception as e:
             logger.exception("Ajratishda xato: %s", did)
             results.append({"status": "error", "name": did, "text": f"kutilmagan xato: {e}"})
@@ -270,5 +313,5 @@ def format_result(results: list[dict]) -> str:
     icon = {"done": "✅", "skipped": "↩️", "error": "❌"}
     done = sum(1 for r in results if r["status"] == "done")
     err = sum(1 for r in results if r["status"] == "error")
-    head = f"📦 Natija: ajratildi <b>{done}</b> ta" + (f", xato <b>{err}</b> ta" if err else "") + f" (jami {len(results)})"
+    head = f"📦 Natija: bajarildi <b>{done}</b> ta" + (f", xato <b>{err}</b> ta" if err else "") + f" (jami {len(results)})"
     return head + "\n\n" + "\n".join(f"{icon[r['status']]} № {_h(r['name'])} {_h(r['text'])}" for r in results[:60])

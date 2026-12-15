@@ -20,7 +20,7 @@ def demand(did, name, moment, rows, paid=0, state="Точка"):
             "organization": {"meta": {"href": "https://x/entity/organization/o1"}},
             "agent": {"meta": AG["meta"]}, "store": {"meta": {"href": "https://x/entity/store/s1"}},
             "customerOrder": {"meta": {"href": f"https://x/entity/customerorder/co-{did}"}},
-            "state": {"name": state}, "vatEnabled": False, "vatIncluded": False,
+            "state": {"name": state, "meta": {"href": "x/st-unpaid" if state == "Не оплачено" else "x/st2"}}, "vatEnabled": False, "vatIncluded": False,
             "attributes": [{"meta": {"href": "https://x/attr/pay"}, "name": "Тип оплаты", "value": {"meta": {"href": "https://x/v/cash"}, "name": "нал"}}],
             "_rows": rows}
 
@@ -46,7 +46,11 @@ class FakeAPI:
             self.puts += 1
             if self.fail_put_at == self.puts:
                 raise api.MoySkladError("put xato")
-            self.d[path.rsplit("/", 1)[-1]]["_rows"] = [{**p} for p in json_body["positions"]]
+            tgt = self.d[path.rsplit("/", 1)[-1]]
+            if "positions" in json_body:
+                tgt["_rows"] = [{**p} for p in json_body["positions"]]
+            if "state" in json_body:
+                tgt["state"] = {"meta": json_body["state"]["meta"]}
             return {}
         if method == "POST":
             if self.fail_post:
@@ -92,6 +96,33 @@ class PlanTests(Base):
         self.assertIn("09.12.2026 23:38", text)                           # Toshkent vaqti (Moskva + 2)
         self.assertIn("Птичье молоко Банан 160 гр. ×5", text)
         self.assertIn("ajratiladi: <b>1</b>", text)
+
+
+class RestateTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.api.d["e"] = demand("e", "15259", "2026-09-18 06:53:00.000", [pos("Пробиотик Йогурт (Клубника)", 200)])   # faqat 6 oylik, «Точка»
+
+    async def test_plan_marks_only_long_with_other_state(self):
+        plan = await rs.build_plan(AG, date(2026, 9, 1), date(2026, 12, 15))
+        by = {p["name"]: p for p in plan}
+        self.assertTrue(by["15259"]["restate"])
+        self.assertFalse(by["18796"]["restate"])                         # allaqachon «Не оплачено»
+        self.assertFalse(by["19625"]["restate"])
+        text = rs.format_plan(AG["name"], date(2026, 9, 1), date(2026, 12, 15), plan)
+        self.assertIn("o'tkaziladi: <b>1</b>", text)
+        self.assertIn("so'm", text)
+
+    async def test_restate_changes_only_state(self):
+        rows_before = [dict(p) for p in self.api.d["e"]["_rows"]]
+        res = await rs.apply([], ["e", "c", "d"])
+        st = {r["name"]: r["status"] for r in res}
+        self.assertEqual(st, {"15259": "done", "18796": "skipped", "18561": "skipped"})
+        self.assertEqual(self.api.d["e"]["state"]["meta"]["href"], "x/st-unpaid")
+        self.assertEqual(self.api.d["e"]["_rows"], rows_before)
+        puts = [c for c in self.api.calls if c[0] == "PUT"]
+        self.assertEqual(puts, [("PUT", "/entity/demand/e", {"state": {"meta": {"href": "x/st-unpaid"}}})])
+        self.assertFalse(any(c[0] == "POST" for c in self.api.calls))
 
 
 class ApplyTests(Base):

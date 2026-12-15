@@ -17,7 +17,7 @@ router = Router()
 router.message.filter(IsAdmin())
 router.callback_query.filter(IsAdmin())
 
-_PLANS: dict[int, list[str]] = {}            # chat_id -> ajratiladigan nakladnoy id'lari (tasdiqdan oldin ko'rib chiqilgan)
+_PLANS: dict[int, dict] = {}                 # chat_id -> {"split": [...], "restate": [...]} (tasdiqdan oldin ko'rib chiqilgan)
 _LOCK = asyncio.Lock()
 
 
@@ -46,11 +46,12 @@ async def cmd_ajrat(message: Message, command: CommandObject):
         await message.answer(f"❌ {e}")
         return
     ids = [p["id"] for p in plan if p["kind"] == "split"]
-    _PLANS[message.chat.id] = ids
+    re_ids = [p["id"] for p in plan if p.get("restate")]
+    _PLANS[message.chat.id] = {"split": ids, "restate": re_ids}
     kb = None
-    if ids:
+    if ids or re_ids:
         b = InlineKeyboardBuilder()
-        b.button(text=f"✅ Ajratish ({len(ids)} ta)", callback_data="rs:go")
+        b.button(text=f"✅ Bajarish ({len(ids) + len(re_ids)} ta)", callback_data="rs:go")
         b.button(text="❌ Bekor", callback_data="rs:no")
         b.adjust(1)
         kb = b.as_markup()
@@ -66,16 +67,19 @@ async def cb_no(call: CallbackQuery):
 
 @router.callback_query(F.data == "rs:go")
 async def cb_go(call: CallbackQuery):
-    ids = _PLANS.pop(call.message.chat.id, None)
-    if not ids:
+    job = _PLANS.pop(call.message.chat.id, None)
+    if isinstance(job, list):
+        job = {"split": job, "restate": []}
+    ids, re_ids = (job or {}).get("split", []), (job or {}).get("restate", [])
+    if not ids and not re_ids:
         await call.answer("Ro'yxat eskirgan — /ajrat ni qayta yuboring", show_alert=True)
         return
     await call.answer("Ishlanmoqda...")
     await call.message.edit_reply_markup(reply_markup=None)         # ikki marta bosilmasin
-    await call.message.answer(f"⏳ {len(ids)} ta nakladnoy ajratilmoqda, biroz kuting...")
+    await call.message.answer(f"⏳ {len(ids) + len(re_ids)} ta nakladnoy ishlanmoqda, biroz kuting...")
     async with _LOCK:
         try:
-            results = await rs.apply(ids)
+            results = await rs.apply(ids, re_ids)
         except (rs.ResplitError, api.MoySkladError) as e:
             await call.message.answer(f"❌ {e}")
             return
