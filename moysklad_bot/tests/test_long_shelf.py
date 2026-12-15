@@ -143,7 +143,7 @@ class LongShelfTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.fake.posts), 1)
         self.assertEqual(self.state_of(self.fake.posts[0]), "x/st-unpaid")
         self.assertNotIn("_long", demand)
-        self.assertTrue(any("Faqat 6 oylik" in n for n in demand["_notes"]))
+        self.assertTrue(any("Faqat Птичье молоко" in n for n in demand["_notes"]))
 
     async def test_order_without_long_goods_is_unchanged(self):
         await self.ship([FANTA])

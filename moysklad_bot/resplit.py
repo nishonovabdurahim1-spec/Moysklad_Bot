@@ -312,8 +312,8 @@ def format_plan(agent_name: str, start: date, end: date, plan: list[dict]) -> st
     st = _h(config.LONG_SHELF_STATE)
     lines = [f"📦 <b>{_h(agent_name)}</b> · {start:%d.%m.%Y} — {end:%d.%m.%Y}"]
     if not plan:
-        return lines[0] + "\n\nBu davrda 6 oylik tovarli nakladnoy topilmadi."
-    head = f"6 oylik tovar bor nakladnoy: {len(plan)} ta; ajratiladi: <b>{len(todo)}</b> ta"
+        return lines[0] + "\n\nBu davrda Птичье молоко / Пробиотик bor nakladnoy topilmadi."
+    head = f"Птичье молоко / Пробиотик bor nakladnoy: {len(plan)} ta; ajratiladi: <b>{len(todo)}</b> ta"
     if restate:
         head += f"; o'zgartiriladi: <b>{len(restate)}</b> ta"
     head += f"; yangi nakladnoy: {n_new} ta («{st}»)"
@@ -322,7 +322,7 @@ def format_plan(agent_name: str, start: date, end: date, plan: list[dict]) -> st
     for p in plan[:40]:
         items = ", ".join(f"{_h(n)} ×{_qty(q)}" for n, q in p["long"][:4]) + (f" …+{len(p['long']) - 4}" if len(p["long"]) > 4 else "")
         if p["kind"] == "only_long":
-            note = (" — " + "; ".join(_h(c) for c in p["changes"])) if p.get("restate") else " — faqat 6 oylik tovar, hammasi joyida"
+            note = (" — " + "; ".join(_h(c) for c in p["changes"])) if p.get("restate") else " — faqat Птичье молоко / Пробиотик, hammasi joyida"
         elif p["kind"] == "split":
             orgs = [o for o in p.get("new_orgs") or [] if o]
             note = (" → yangi: " + ", ".join(_h(o) for o in orgs)) if orgs else ""
@@ -332,7 +332,7 @@ def format_plan(agent_name: str, start: date, end: date, plan: list[dict]) -> st
         lines.append(f"{m} № {_h(p['name'])} · {_tash(p['moment'])}{note}\n    {items} · {_money(p.get('sum', 0))} so'm")
     if len(plan) > 40:
         lines.append(f"… yana {len(plan) - 40} ta")
-    lines.append("\nAjratilganda: asl nakladnoyda 6 oylik tovar qolmaydi (raqam, holat, sana, tashkilot o'zgarmaydi); yangi nakladnoy — xuddi shu sana-vaqt, "
+    lines.append("\nAjratilganda: asl nakladnoyda Птичье молоко / Пробиотик qolmaydi (raqam, holat, sana, tashkilot o'zgarmaydi); yangi nakladnoy — xuddi shu sana-vaqt, "
                  "shu zakazga bog'langan, tovariga qarab tashkiloti: yogurt — Hasanov Goods, птичье молоко — Unigel Biznes (ikkalasi bo'lsa — ikkita nakladnoy)."
                  + (" 🔄 nakladnoyda faqat ko'rsatilgan narsa o'zgaradi (sana, tovar, narx o'zgarmaydi)." if restate else ""))
     return "\n".join(lines)
@@ -421,7 +421,7 @@ async def _restore(demand_id: str, name: str, all_clean: list[dict], moved: list
     except api.MoySkladError:
         logger.exception("Nakladnoy %s tovarlarini tiklab bo'lmadi", name)
         return {"status": "error", "name": name,
-                "text": f"yangi nakladnoy yaratilmadi ({err}) va asl nakladnoy tovarlarini ham tiklab bo'lmadi! 6 oylik tovar: {_items(moved)}"}
+                "text": f"yangi nakladnoy yaratilmadi ({err}) va asl nakladnoy tovarlarini ham tiklab bo'lmadi! Ko'chirilayotgan tovar: {_items(moved)}"}
     return {"status": "error", "name": name, "text": f"yangi nakladnoy yaratilmadi ({err}); asl nakladnoy avvalgi holatiga qaytarildi"}
 
 
@@ -434,9 +434,9 @@ async def split_one(demand_id: str, ctx: Ctx) -> dict:
     rows = await positions_of(demand_id)
     rest, long_ = split_rows(rows)
     if not long_:
-        return {"status": "skipped", "name": name, "text": "6 oylik tovar yo'q (allaqachon ajratilgan)"}
+        return {"status": "skipped", "name": name, "text": "Птичье молоко / Пробиотик yo'q (allaqachon ajratilgan)"}
     if not rest:
-        return {"status": "skipped", "name": name, "text": "faqat 6 oylik tovar — ajratish shart emas"}
+        return {"status": "skipped", "name": name, "text": "faqat Птичье молоко / Пробиотик — ajratish shart emas"}
     all_clean = [clean_position(p) for p in rows]
     try:
         await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"positions": [clean_position(p) for p in rest]})
@@ -459,7 +459,7 @@ async def restate_one(demand_id: str, ctx: Ctx) -> dict:
     rows = await positions_of(demand_id)
     rest, long_ = split_rows(rows)
     if not long_ or rest:
-        return {"status": "skipped", "name": name, "text": "endi faqat 6 oylik tovar emas — tegilmadi"}
+        return {"status": "skipped", "name": name, "text": "endi faqat Птичье молоко / Пробиотик emas — tegilmadi"}
     groups = ctx.groups(long_)
     pi = _primary(groups, _org_href(src))
     t, keep_rows = groups[pi]

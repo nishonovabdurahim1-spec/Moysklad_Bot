@@ -32,7 +32,7 @@ async def _answer_long(message: Message, text: str, kb=None) -> None:
 @router.message(Command("ajrat"))
 async def cmd_ajrat(message: Message, command: CommandObject):
     if not (command.args or "").strip():
-        await message.answer("📦 <b>6 oylik tovarni alohida nakladnoyga ajratish</b> (eski nakladnoylar uchun)\n\n"
+        await message.answer("📦 <b>Птичье молоко / Пробиотик tovarini alohida nakladnoyga ajratish</b> (eski nakladnoylar uchun)\n\n"
                              "<code>/ajrat Межик сити 01.10.2026 15.12.2026</code>\n\n"
                              "Avval ro'yxat ko'rsatiladi, tasdiqlasangiz ajratiladi. Sanalar berilmasa — oxirgi 6 oy.")
         return

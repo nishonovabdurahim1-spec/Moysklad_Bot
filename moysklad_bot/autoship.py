@@ -538,7 +538,7 @@ async def create_shipment(order_id: str, store_id: str | None = None,
                     c = await post_demand(body)
                     c.setdefault("organization", body["organization"])        # izohda haqiqiy tashkilot ko'rinsin
                     created.append(c)
-                    notes = notes + [f"⚠️ 6 oylik nakladnoy {dctx['org'].get('name', '?')} nomidan yaratilmadi ({e}) — zakaz tashkiloti qoldi"]
+                    notes = notes + [f"⚠️ Alohida nakladnoy {dctx['org'].get('name', '?')} nomidan yaratilmadi ({e}) — zakaz tashkiloti qoldi"]
                     continue
                 base = dctx.get("_base_positions")
                 if is_long or base is None or len(dctx["positions"]) == len(base):
@@ -556,10 +556,10 @@ async def create_shipment(order_id: str, store_id: str | None = None,
     longs = [(c, d[0]) for c, d in zip(created, docs) if d[4]]
     desc_l = ", ".join(f"{c.get('name', '?')} ({_org_name_of(c, dc, ctx)})" for c, dc in longs)
     if longs and not docs[0][4]:
-        notes = notes + [f"📦 6 oylik tovar alohida nakladnoyda: {desc_l} («{config.LONG_SHELF_STATE}»)"]
+        notes = notes + [f"📦 Птичье молоко / Пробиотик alohida nakladnoyda: {desc_l} («{config.LONG_SHELF_STATE}»)"]
         demand["_long"] = {"id": longs[0][0].get("id"), "name": longs[0][0].get("name")}
     elif long_pos:
-        notes = notes + [f"📦 Faqat 6 oylik tovar: nakladnoy «{config.LONG_SHELF_STATE}» holatida, sana — otgruzka kuni: {desc_l}"]
+        notes = notes + [f"📦 Faqat Птичье молоко / Пробиотик: nakladnoy «{config.LONG_SHELF_STATE}» holatida, sana — otgruzka kuni: {desc_l}"]
     if notes:
         demand["_notes"] = notes
         logger.info("Izoh bo'yicha (%s): %s", ctx["order"].get("name"), "; ".join(notes))
@@ -615,7 +615,7 @@ async def long_org_groups(ctx: dict, long_pos: list[dict]) -> tuple[list[tuple],
         rctx = await resplit.make_ctx()
     except (resplit.ResplitError, api.MoySkladError) as e:
         logger.warning("6 oylik tovar tashkiloti aniqlanmadi: %s", e)
-        return [(None, long_pos)], f"⚠️ 6 oylik tovar tashkiloti aniqlanmadi — zakaz tashkiloti qoldi ({e})"
+        return [(None, long_pos)], f"⚠️ Птичье молоко / Пробиотик tashkiloti aniqlanmadi — zakaz tashkiloti qoldi ({e})"
     names = ctx.get("_pos_names") or {}
     out: dict[str, list] = {}
     tgt: dict[str, tuple | None] = {}
@@ -638,9 +638,9 @@ async def _rollback(created: list[dict], err: Exception) -> None:
             logger.exception("Otgruzkani o'chirib bo'lmadi: %s", d.get("name"))
     left = [d.get("name", "?") for d in created if d.get("name", "?") not in deleted]
     if left:
-        raise ShippingError(f"6 oylik tovar nakladnoyi yaratilmadi ({err}). Asosiy nakladnoy {', '.join(left)} yaratilgan va o'chirilmadi — "
+        raise ShippingError(f"Птичье молоко / Пробиотик nakladnoyi yaratilmadi ({err}). Asosiy nakladnoy {', '.join(left)} yaratilgan va o'chirilmadi — "
                             f"MoySklad'da uni qo'lda o'chirib, qayta urinib ko'ring.")
-    raise ShippingError(f"6 oylik tovar nakladnoyi yaratilmadi ({err}). Hech narsa yaratilmadi — qayta urinib ko'ring.")
+    raise ShippingError(f"Птичье молоко / Пробиотик nakladnoyi yaratilmadi ({err}). Hech narsa yaratilmadi — qayta urinib ko'ring.")
 
 
 async def mark_order_done(order_id: str) -> bool:
