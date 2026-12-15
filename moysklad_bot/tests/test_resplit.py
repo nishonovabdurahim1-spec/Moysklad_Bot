@@ -202,6 +202,97 @@ class RestateTests(Base):
         self.assertEqual([r["status"] for r in res], ["done", "done"])
 
 
+class AccountAndPayTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.api.d["e"] = demand("e", "15259", "2026-09-18 06:53:00.000", [pos("Пробиотик Йогурт (Клубника)", 200)])
+        orig = self.api.request
+
+        async def req(method, path, *, params=None, json_body=None):
+            if method == "GET" and path == "/entity/organization/oh/accounts":
+                self.api.calls.append((method, path, None))
+                return {"rows": []}                                   # HASANOV'da hisob raqami ro'yxati bo'sh
+            if method == "GET" and path == "/entity/demand" and params and str(params.get("filter", "")).startswith("organization="):
+                self.api.calls.append((method, path, None))
+                return {"rows": self.borrow}
+            return await orig(method, path, params=params, json_body=json_body)
+        self.borrow = []
+        api._request = req
+
+    async def test_no_account_keeps_org_and_never_sends_null(self):
+        res = await rs.apply([], ["e"])
+        self.assertEqual(res[0]["status"], "error")
+        self.assertIn("hisob raqami topilmadi", res[0]["text"])
+        self.assertIn("holat", res[0]["text"])                          # holat baribir o'zgardi
+        put = [c for c in self.api.calls if c[0] == "PUT"][0][2]
+        self.assertNotIn("organization", put)
+        self.assertNotIn("organizationAccount", put)
+        self.assertEqual(self.api.d["e"]["state"]["meta"]["href"], "x/st-unpaid")
+
+    async def test_no_account_preview_warns(self):
+        plan = await rs.build_plan(AG, date(2026, 9, 1), date(2026, 12, 15))
+        ch = {p["name"]: p for p in plan}["15259"]["changes"]
+        self.assertTrue(any("hisob raqami topilmadi" in c for c in ch))
+
+    async def test_account_borrowed_from_other_demand(self):
+        self.borrow = [{"organizationAccount": {"meta": {"href": "acc-borrowed"}}}]
+        res = await rs.apply([], ["e"])
+        self.assertEqual(res[0]["status"], "done")
+        put = [c for c in self.api.calls if c[0] == "PUT"][0][2]
+        self.assertEqual(put["organizationAccount"], {"meta": {"href": "acc-borrowed"}})
+
+
+class PayAttrTests(Base):
+    async def test_missing_payment_type_added_on_restate(self):
+        self.api.d["e"] = demand("e", "15259", "2026-09-18 06:53:00.000", [pos("Пробиотик Йогурт", 2)])
+        self.api.d["e"]["attributes"] = []
+        pay = {"meta": {"href": "https://x/attr/pay"}, "value": {"meta": {"href": "https://x/v/none"}}}
+
+        async def fake_pay():
+            return pay
+        import autoship
+        old = autoship.get_payment_attribute
+        autoship.get_payment_attribute = fake_pay
+        self.addCleanup(lambda: setattr(autoship, "get_payment_attribute", old))
+        res = await rs.apply([], ["e"])
+        self.assertEqual(res[0]["status"], "done")
+        put = [c for c in self.api.calls if c[0] == "PUT"][0][2]
+        self.assertEqual(put["attributes"], [pay])
+        self.assertIn("bo'sh edi", res[0]["text"])
+
+    async def test_present_payment_type_not_touched(self):
+        self.api.d["e"] = demand("e", "15259", "2026-09-18 06:53:00.000", [pos("Пробиотик Йогурт", 2)])
+        pay = {"meta": {"href": "https://x/attr/pay"}, "value": {"meta": {"href": "https://x/v/none"}}}
+
+        async def fake_pay():
+            return pay
+        import autoship
+        old = autoship.get_payment_attribute
+        autoship.get_payment_attribute = fake_pay
+        self.addCleanup(lambda: setattr(autoship, "get_payment_attribute", old))
+        await rs.apply([], ["e"])
+        put = [c for c in self.api.calls if c[0] == "PUT"][0][2]
+        self.assertNotIn("attributes", put)
+
+
+class PagingTests(Base):
+    async def test_positions_paged_by_100(self):
+        self.api.d["a"]["_rows"] = [pos(f"Т{i}", 1) for i in range(150)]
+        seen = []
+        orig = self.api.request
+
+        async def req(method, path, *, params=None, json_body=None):
+            if method == "GET" and path.endswith("/positions"):
+                seen.append(params)
+                rows = self.api.d[path.split("/")[-2]]["_rows"]
+                return {"rows": rows[params["offset"]:params["offset"] + params["limit"]]}
+            return await orig(method, path, params=params, json_body=json_body)
+        api._request = req
+        rows = await rs.positions_of("a")
+        self.assertEqual(len(rows), 150)
+        self.assertEqual([p["limit"] for p in seen], [100, 100])
+
+
 class ApplyTests(Base):
     async def test_split_moves_long_items_to_new_demands_by_org(self):
         res = await rs.apply(["a"])

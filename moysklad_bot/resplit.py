@@ -112,8 +112,14 @@ async def list_demands(agent: dict, start: date, end: date) -> list[dict]:
 
 
 async def positions_of(demand_id: str) -> list[dict]:
-    data = await api._request("GET", f"/entity/demand/{demand_id}/positions", params={"expand": "assortment", "limit": 1000})
-    return data.get("rows", [])
+    rows, off = [], 0
+    while True:      # expand faqat limit ≤ 100 da ishlaydi (aks holda tovar nomlari kelmaydi) — 100 tadan sahifalaymiz
+        part = (await api._request("GET", f"/entity/demand/{demand_id}/positions",
+                                   params={"expand": "assortment", "limit": 100, "offset": off})).get("rows", [])
+        rows += part
+        if len(part) < 100:
+            return rows
+        off += 100
 
 
 def clean_position(p: dict) -> dict:
@@ -158,10 +164,18 @@ def _org_key(name: str | None) -> str:
 class Ctx:
     """Bir ishga tushirish uchun: holat, tashkilotlar (tovar so'zi -> tashkilot + hisob raqami), shartnomalar keshi."""
 
-    def __init__(self, state_meta: dict, targets: list[tuple[str, dict, dict | None]]):
+    def __init__(self, state_meta: dict, targets: list[tuple[str, dict, dict | None]], pay_attr: dict | None = None):
         self.state_meta = state_meta
         self.targets = targets                    # [(kalit so'z, tashkilot, hisob meta|None)]
+        self.pay_attr = pay_attr                  # majburiy «Тип оплаты» (bo'sh nakladnoyga qo'yiladi)
         self._contracts: dict[str, str] = {}
+
+    def missing_pay(self, src: dict) -> bool:
+        """Nakladnoyda majburiy «Тип оплаты» yo'q — MoySklad saqlashni rad etadi."""
+        if not self.pay_attr:
+            return False
+        href = self.pay_attr["meta"]["href"]
+        return not any((a.get("meta") or {}).get("href") == href and a.get("value") not in (None, "") for a in src.get("attributes") or [])
 
     def target_of(self, name: str | None) -> tuple[dict, dict | None] | None:
         n = autoship.norm(name)
@@ -196,13 +210,32 @@ class Ctx:
 
 
 async def _org_account(org: dict) -> dict | None:
+    """Tashkilotning hisob raqami: asosiysi; ro'yxat bo'sh bo'lsa — shu tashkilotning boshqa nakladnoyidagi hisob."""
+    oid = org.get("id") or org["meta"]["href"].rsplit("/", 1)[-1]
     try:
-        oid = org.get("id") or org["meta"]["href"].rsplit("/", 1)[-1]
         rows = (await api._request("GET", f"/entity/organization/{oid}/accounts")).get("rows", [])
-    except api.MoySkladError:
-        return None
+    except api.MoySkladError as e:
+        logger.warning("%s hisob raqamlarini o'qib bo'lmadi: %s", org.get("name"), e)
+        rows = []
     rows.sort(key=lambda a: not a.get("isDefault"))
-    return {"meta": rows[0]["meta"]} if rows else None
+    if rows:
+        return {"meta": rows[0]["meta"]}
+    try:
+        docs = (await api._request("GET", "/entity/demand", params={"filter": f"organization={org['meta']['href']}",
+                                                                     "order": "moment,desc", "limit": 20})).get("rows", [])
+    except api.MoySkladError:
+        docs = []
+    acc = next((d["organizationAccount"]["meta"] for d in docs if (d.get("organizationAccount") or {}).get("meta")), None)
+    logger.info("%s: hisob raqami %s", org.get("name"), "boshqa nakladnoydan olindi" if acc else "topilmadi")
+    return {"meta": acc} if acc else None
+
+
+async def _pay_attr() -> dict | None:
+    try:
+        return await autoship.get_payment_attribute()
+    except Exception as e:                                  # maydon yo'q yoki qiymat topilmadi — qo'shmaymiz
+        logger.warning("«Тип оплаты» qiymati olinmadi: %s", e)
+        return None
 
 
 async def make_ctx() -> Ctx:
@@ -216,7 +249,7 @@ async def make_ctx() -> Ctx:
                 names = ", ".join(o.get("name", "?") for o in orgs)
                 raise ResplitError(f"«{want.strip()}» tashkiloti MoySklad'da {'topilmadi' if not found else 'bir nechta'}. Bor tashkilotlar: {names}")
             targets.append((kw.strip(), found[0], await _org_account(found[0])))
-    return Ctx(await _long_state(), targets)
+    return Ctx(await _long_state(), targets, await _pay_attr())
 
 
 def _org_name(t) -> str:
@@ -254,7 +287,7 @@ async def build_plan(agent: dict, start: date, end: date, ctx: Ctx | None = None
             if _state_href(d) != long_href:
                 changes.append(f"holat → «{config.LONG_SHELF_STATE}»")
             if t and t[0]["meta"]["href"] != _org_href(d):
-                changes.append(f"tashkilot → {t[0].get('name', '?')}")
+                changes.append(f"tashkilot → {t[0].get('name', '?')}" + ("" if t[1] else " (⚠️ hisob raqami topilmadi — o'zgarmaydi)"))
             new_orgs = [_org_name(t) for i, (t, _) in enumerate(groups) if i != pi]
             if new_orgs:
                 changes.append("ajratiladi → " + ", ".join(n or "o'sha tashkilot" for n in new_orgs))
@@ -326,7 +359,8 @@ def _clean_attrs(attrs: list[dict] | None) -> list[dict]:
     return out
 
 
-def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict, target=None, keep_contract: bool = True) -> dict:
+def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict, target=None, keep_contract: bool = True,
+                    pay_attr: dict | None = None) -> dict:
     """target = (tashkilot, hisob) — berilsa yangi nakladnoy shu tashkilot nomidan; aks holda asl nakladnoy tashkiloti."""
     body: dict = {
         "organization": {"meta": target[0]["meta"] if target else src["organization"]["meta"]},
@@ -351,6 +385,8 @@ def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict, target=N
         if k in src:
             body[k] = src[k]
     attrs = _clean_attrs(src.get("attributes"))
+    if pay_attr and not any(a["meta"].get("href") == pay_attr["meta"]["href"] for a in attrs):
+        attrs.append(pay_attr)                               # majburiy «Тип оплаты» asl nakladnoyda bo'sh edi
     if attrs:
         body["attributes"] = attrs
     return {k: v for k, v in body.items() if v is not None}
@@ -368,7 +404,8 @@ async def _create_groups(src: dict, groups: list, ctx: Ctx) -> tuple[list[dict],
         keep = org_href == _org_href(src) or await ctx.contract_fits(src, org_href)
         try:
             created.append(await api._request("POST", "/entity/demand",
-                                              json_body=new_demand_body(src, rows, ctx.state_meta, t, keep_contract=keep)))
+                                              json_body=new_demand_body(src, rows, ctx.state_meta, t, keep_contract=keep,
+                                                                        pay_attr=ctx.pay_attr)))
         except api.MoySkladError as e:
             for c in created:
                 try:
@@ -444,11 +481,19 @@ async def restate_one(demand_id: str, ctx: Ctx) -> dict:
     if _state_href(src) != ctx.state_meta.get("href"):
         body["state"] = {"meta": ctx.state_meta}
     want_org = t[0]["meta"]["href"] if t else _org_href(src)
+    no_acc = ""
+    if want_org != _org_href(src) and not t[1]:
+        no_acc = f"tashkilot o'zgarmadi: {t[0].get('name', '?')} da hisob raqami topilmadi (MoySklad'da qo'shing)"
+        want_org = _org_href(src)
     if want_org != _org_href(src):
         body["organization"] = {"meta": t[0]["meta"]}
-        body["organizationAccount"] = t[1]                       # yangi tashkilot hisobi (yo'q bo'lsa — bo'sh)
+        body["organizationAccount"] = t[1]                       # yangi tashkilot hisobi
         if not await ctx.contract_fits(src, want_org):
             body["contract"] = None                              # eski tashkilot shartnomasi yangisiga to'g'ri kelmaydi
+    if body and ctx.missing_pay(src):
+        body["attributes"] = [ctx.pay_attr]                      # majburiy «Тип оплаты» bo'sh — MoySklad saqlamaydi
+    if no_acc and not body and not done:
+        return {"status": "error", "name": name, "text": no_acc}
     if not body and not done:
         return {"status": "skipped", "name": name, "text": "hammasi joyida (holat va tashkilot to'g'ri)"}
     if body:
@@ -463,6 +508,10 @@ async def restate_one(demand_id: str, ctx: Ctx) -> dict:
             done.append(f"holati → «{config.LONG_SHELF_STATE}»")
         if "organization" in body:
             done.append(f"tashkilot → {t[0].get('name', '?')}" + (" (shartnoma olib tashlandi)" if "contract" in body else ""))
+        if "attributes" in body:
+            done.append(f"«{config.PAYMENT_ATTR_NAME}» bo'sh edi → «{config.PAYMENT_ATTR_VALUE}»")
+    if no_acc:
+        return {"status": "error", "name": name, "text": "; ".join(done + [no_acc])}
     return {"status": "done", "name": name, "text": "; ".join(done)}
 
 

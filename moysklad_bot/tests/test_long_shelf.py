@@ -1,6 +1,6 @@
 """6 oylik mahsulotlar («Птичье молоко», «Пробиотик»): «свои» tochka zakazida alohida nakladnoy, «Не оплачено» holati, otgruzka kuni."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import autoship
 import config
@@ -99,6 +99,36 @@ class LongShelfTests(unittest.IsolatedAsyncioTestCase):
         main, long = self.fake.posts
         self.assertEqual(long["organization"], main["organization"])
         self.assertTrue(any("yaratilmadi" in n and "zakaz tashkiloti" in n for n in demand["_notes"]))
+
+    async def test_concurrency_error_retries_same_org(self):
+        orig = api._request
+        state = {"n": 0}
+
+        async def req(method, path, *, params=None, json_body=None):
+            if method == "POST" and json_body["organization"]["meta"]["href"].endswith("/o1") and state["n"] == 0:
+                state["n"] += 1
+                raise api.MoySkladError("412: объект уже изменен в параллельном запросе (1065)")
+            return await orig(method, path, params=params, json_body=json_body)
+        api._request = req
+        self.addCleanup(lambda: setattr(api, "_request", orig))
+        with patch.object(autoship.asyncio, "sleep", new=AsyncMock()):
+            demand = await self.ship([FANTA, PROB])
+        main, long = self.fake.posts
+        self.assertTrue(long["organization"]["meta"]["href"].endswith("/o1"))      # yogurt tashkiloti saqlandi
+        self.assertFalse(any("yaratilmadi" in n for n in demand["_notes"]))
+
+    async def test_fallback_note_names_org_actually_used(self):
+        orig = api._request
+
+        async def req(method, path, *, params=None, json_body=None):
+            if method == "POST" and json_body["organization"]["meta"]["href"].endswith("/o1"):
+                raise api.MoySkladError("tashkilot mos emas")
+            return await orig(method, path, params=params, json_body=json_body)
+        api._request = req
+        self.addCleanup(lambda: setattr(api, "_request", orig))
+        demand = await self.ship([FANTA, PROB])
+        box = [n for n in demand["_notes"] if n.startswith("📦")][0]
+        self.assertNotIn("HASANOV", box.upper())
 
     async def test_long_document_is_dated_by_shipping_day_not_order_day(self):
         self.fake.order = make_order(moment="2026-12-01 10:00:00")

@@ -456,6 +456,21 @@ async def post_demand(body: dict) -> dict:
     raise last
 
 
+
+def _is_concurrency(e: Exception) -> bool:
+    """MoySklad 412/1065: «объект уже изменен/удален в параллельном запросе» — qayta urinsa o'tadi."""
+    t = str(e)
+    return "1065" in t or "параллельном" in t
+
+
+def _org_name_of(created: dict, dctx: dict, ctx: dict) -> str:
+    """Hujjat haqiqatda qaysi tashkilot nomidan yaratilgan (zaxira holatida — zakaz tashkiloti)."""
+    href = ((created.get("organization") or {}).get("meta") or {}).get("href")
+    for org in (dctx["org"], ctx["org"]):
+        if href and org["meta"]["href"] == href:
+            return org.get("name", "?")
+    return dctx["org"].get("name", "?") if not href else ctx["org"].get("name", "?")
+
 async def create_shipment(order_id: str, store_id: str | None = None,
                           state_name: str | None = None, promote: bool = False,
                           moment: str | None = None, exact: bool = False, org: dict | None = None) -> dict:
@@ -505,14 +520,23 @@ async def create_shipment(order_id: str, store_id: str | None = None,
         logger.info("Otgruzka yaratilmoqda: buyurtma %s%s", ctx["order"].get("name"), " (6 oylik)" if is_long else "")
         try:
             try:
-                created.append(await post_demand(body))
+                try:
+                    created.append(await post_demand(body))
+                except api.MoySkladError as e0:
+                    if not _is_concurrency(e0):
+                        raise
+                    logger.warning("MoySklad parallel so'rov xatosi, qayta urinamiz: %s", e0)
+                    await asyncio.sleep(2)
+                    created.append(await post_demand(body))         # xuddi shu hujjat — bir marta qayta
             except api.MoySkladError as e:
                 if is_long and dctx["org"] is not ctx["org"]:
                     # boshqa tashkilot nomidan rad etildi — zakaz tashkiloti bilan qayta urinamiz (otgruzka to'xtab qolmasin)
                     logger.warning("6 oylik nakladnoy %s nomidan rad etildi (%s), zakaz tashkiloti bilan", dctx["org"].get("name"), e)
                     body["organization"] = {"meta": ctx["org"]["meta"]}
                     body.pop("organizationAccount", None)
-                    created.append(await post_demand(body))
+                    c = await post_demand(body)
+                    c.setdefault("organization", body["organization"])        # izohda haqiqiy tashkilot ko'rinsin
+                    created.append(c)
                     notes = notes + [f"⚠️ 6 oylik nakladnoy {dctx['org'].get('name', '?')} nomidan yaratilmadi ({e}) — zakaz tashkiloti qoldi"]
                     continue
                 base = dctx.get("_base_positions")
@@ -529,7 +553,7 @@ async def create_shipment(order_id: str, store_id: str | None = None,
             await _rollback(created, e)                    # ikkinchi hujjat yaratilmadi — birinchisini ham o'chiramiz (qayta urinish toza bo'lsin)
     demand = created[0]
     longs = [(c, d[0]) for c, d in zip(created, docs) if d[4]]
-    desc_l = ", ".join(f"{c.get('name', '?')} ({dc['org'].get('name', '?')})" for c, dc in longs)
+    desc_l = ", ".join(f"{c.get('name', '?')} ({_org_name_of(c, dc, ctx)})" for c, dc in longs)
     if longs and not docs[0][4]:
         notes = notes + [f"📦 6 oylik tovar alohida nakladnoyda: {desc_l} («{config.LONG_SHELF_STATE}»)"]
         demand["_long"] = {"id": longs[0][0].get("id"), "name": longs[0][0].get("name")}
