@@ -267,6 +267,8 @@ def _primary(groups: list, src_org: str) -> int:
 async def build_plan(agent: dict, start: date, end: date, ctx: Ctx | None = None) -> list[dict]:
     """Har bir nakladnoy uchun: {id, name, moment, kind, long, paid, restate, changes, new_orgs}. kind: split | only_long | paid
     restate=True — faqat 6 oylik tovarli nakladnoyda nimadir o'zgaradi (holat, tashkilot yoki tashkilot bo'yicha ajratish)."""
+    if autoship.is_long_shelf_exempt(agent):
+        raise ResplitError(f"«{agent.get('name', '?')}» istisno ro'yxatida — bu tochkada Птичье молоко / Пробиотик ajratilmaydi.")
     ctx = ctx or await make_ctx()
     long_href = ctx.state_meta.get("href", "")
     plan = []

@@ -293,6 +293,14 @@ class PagingTests(Base):
         self.assertEqual([p["limit"] for p in seen], [100, 100])
 
 
+class ExemptTests(Base):
+    async def test_exempt_point_refused(self):
+        with self.assertRaises(rs.ResplitError) as cm:
+            await rs.build_plan({**AG, "name": "Чиланзар (Cono) Хокимият"}, date(2026, 9, 1), date(2026, 12, 15))
+        self.assertIn("istisno", str(cm.exception))
+        self.assertFalse(any(c[0] in ("PUT", "POST") for c in self.api.calls))
+
+
 class ApplyTests(Base):
     async def test_split_moves_long_items_to_new_demands_by_org(self):
         res = await rs.apply(["a"])

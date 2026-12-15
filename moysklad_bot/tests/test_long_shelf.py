@@ -130,6 +130,23 @@ class LongShelfTests(unittest.IsolatedAsyncioTestCase):
         box = [n for n in demand["_notes"] if n.startswith("📦")][0]
         self.assertNotIn("HASANOV", box.upper())
 
+    async def test_exempt_point_gets_no_split(self):
+        self.fake.order = make_order(agent="Аэропорт Прилет (cono)")             # ё/е va katta-kichik harf farqi muhim emas
+        demand = await self.ship([FANTA, MILK, PROB])
+        self.assertEqual(len(self.fake.posts), 1)
+        self.assertEqual(len(self.fake.posts[0]["positions"]), 3)
+        self.assertNotIn("_long", demand)
+
+    async def test_exempt_by_id(self):
+        with patch.object(config, "LONG_SHELF_EXEMPT", ["c1"]):
+            await self.ship([FANTA, MILK])
+        self.assertEqual(len(self.fake.posts), 1)
+
+    def test_exempt_defaults_cover_five_points(self):
+        for n in ("Аэропорт (Cono)", "Аэропорт Duty Free", "Аэропорт Прилёт (Cono)", "Чиланзар (Cono) Integro", "Чиланзар (Cono) Хокимият"):
+            self.assertTrue(autoship.is_long_shelf_exempt({"name": n}), n)
+        self.assertFalse(autoship.is_long_shelf_exempt({"name": "Чиланзар (Мондо)"}))
+
     async def test_long_document_is_dated_by_shipping_day_not_order_day(self):
         self.fake.order = make_order(moment="2026-12-01 10:00:00")
         with patch.object(autoship, "_now_msk_str", return_value="2026-12-15 08:30:00"):

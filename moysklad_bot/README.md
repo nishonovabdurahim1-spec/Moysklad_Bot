@@ -439,4 +439,6 @@ MoySklad'da allaqachon yaratilgan nakladnoylar ichidagi «Птичье моло�
 
 **Tashkilot** (`LONG_SHELF_ORGS`, standart `пробиотик=hasanov goods;птичье молоко=unigel biznes`): yangi nakladnoy tovariga qarab shu tashkilot nomidan, uning asosiy hisob raqami bilan yaratiladi; ikkala tovar bo'lsa — ikkita nakladnoy. Faqat 6 oylik tovarli nakladnoyda (🔄) holat «Не оплачено» ga, tashkilot tovariga moslab o'zgartiriladi (ikki tashkilot tovari bo'lsa — ajratiladi; eski tashkilot shartnomasi mos kelmasa olib tashlanadi). Tashkilot topilmasa hech narsa o'zgartirilmaydi.
 
+**Istisno tochkalar** (`LONG_SHELF_EXEMPT`, «;» bilan, nom yoki MoySklad id; standart: Аэропорт (Cono); Аэропорт Duty Free; Аэропорт Прилёт (Cono); Чиланзар (Cono) Integro; Чиланзар (Cono) Хокимият): bu tochkalarda Птичье молоко / Пробиотик ajratilmaydi va tashkiloti o'zgartirilmaydi — avto-otgruzkada ham, `/ajrat`da ham.
+
 Xavfsizlik: to'langan nakladnoy (Оплачено > 0) tegilmaydi; faqat 6 oylik tovarli nakladnoy ajratilmaydi; yangi nakladnoy yaratilmasa asl nakladnoy tovarlari qaytariladi; qayta ishga tushirish xavfsiz (ikkinchi marta ajratilmaydi). Tovar ro'yxati — `LONG_SHELF_KEYWORDS`.

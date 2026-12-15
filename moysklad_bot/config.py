@@ -270,3 +270,9 @@ LONG_SHELF_STATE = os.getenv("LONG_SHELF_STATE", "Не оплачено").strip(
 LONG_SHELF_ORGS = [tuple(x.split("=", 1)) for x in
                    os.getenv("LONG_SHELF_ORGS", "пробиотик=hasanov goods;птичье молоко=unigel biznes").split(";")
                    if "=" in x and x.split("=", 1)[0].strip() and x.split("=", 1)[1].strip()]
+# Bu tochkalarga (kontragent nomi yoki MoySklad id, «;» bilan) Птичье молоко / Пробиотик qoidasi qo'llanmaydi:
+# alohida nakladnoy ham, tashkilot almashtirish ham yo'q — avto-otgruzkada ham, /ajrat'da ham.
+LONG_SHELF_EXEMPT = [x.strip() for x in os.getenv(
+    "LONG_SHELF_EXEMPT",
+    "Аэропорт (Cono);Аэропорт Duty Free;Аэропорт Прилёт (Cono);Чиланзар (Cono) Integro;Чиланзар (Cono) Хокимият",
+).split(";") if x.strip()]

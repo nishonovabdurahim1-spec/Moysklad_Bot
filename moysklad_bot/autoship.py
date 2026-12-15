@@ -578,9 +578,22 @@ def is_long_shelf(name: str | None) -> bool:
     return bool(n) and any(norm(k) in n for k in config.LONG_SHELF_KEYWORDS)
 
 
+def is_long_shelf_exempt(agent: dict | None) -> bool:
+    """Tochka LONG_SHELF_EXEMPT ro'yxatida (nomi yoki id bo'yicha) — Птичье молоко / Пробиотик qoidasi qo'llanmaydi."""
+    agent = agent or {}
+    aid = agent.get("id") or _id_from_href(((agent.get("meta") or {}).get("href") or ""))
+    name = norm(agent.get("name"))
+    for x in config.LONG_SHELF_EXEMPT:
+        if (aid and x == aid) or (name and norm(x) == name):
+            return True
+    return False
+
+
 async def _split_applies(ctx: dict) -> bool:
-    """Qoida faqat «свои» guruhidagi tochkalar uchun."""
+    """Qoida faqat «свои» guruhidagi tochkalar uchun (LONG_SHELF_EXEMPT dagilardan tashqari)."""
     if not config.LONG_SHELF_SPLIT or not config.LONG_SHELF_KEYWORDS:
+        return False
+    if is_long_shelf_exempt(ctx.get("agent")):
         return False
     href = ((ctx.get("agent") or {}).get("meta") or {}).get("href", "")
     return await is_auto_agent_any(_id_from_href(href))
