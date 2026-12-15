@@ -266,3 +266,7 @@ EXCEL_TAG = os.getenv("EXCEL_TAG", "").strip()                                  
 LONG_SHELF_SPLIT = os.getenv("LONG_SHELF_SPLIT", "1").strip().lower() not in ("0", "false", "no", "off", "")
 LONG_SHELF_KEYWORDS = [k.strip().lower() for k in os.getenv("LONG_SHELF_KEYWORDS", "птичье молоко,пробиотик").split(",") if k.strip()]
 LONG_SHELF_STATE = os.getenv("LONG_SHELF_STATE", "Не оплачено").strip()
+# /ajrat: 6 oylik tovar qaysi tashkilot nomidan bo'ladi — «tovar so'zi=tashkilot nomidagi so'z;...». Bo'sh = tashkilot o'zgarmaydi.
+LONG_SHELF_ORGS = [tuple(x.split("=", 1)) for x in
+                   os.getenv("LONG_SHELF_ORGS", "пробиотик=hasanov goods;птичье молоко=unigel biznes").split(";")
+                   if "=" in x and x.split("=", 1)[0].strip() and x.split("=", 1)[1].strip()]

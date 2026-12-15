@@ -435,4 +435,6 @@ MoySklad'da allaqachon yaratilgan nakladnoylar ichidagi «Птичье моло�
 2. **Ko'rib chiqish** chiqadi (hech narsa o'zgarmaydi): qaysi nakladnoyda qaysi tovar ajraladi. «✅ Ajratish» bosilgandagina ishlaydi.
 3. Har bir nakladnoy uchun: asl nakladnoyda faqat qolgan tovarlar qoladi (raqam, holat, sana o'zgarmaydi); 6 oylik tovarlar uchun **yangi nakladnoy** — xuddi shu sana-vaqt, shu zakazga bog'langan, holati `LONG_SHELF_STATE` («Не оплачено»), izohi «6 oylik tovar».
 
+**Tashkilot** (`LONG_SHELF_ORGS`, standart `пробиотик=hasanov goods;птичье молоко=unigel biznes`): yangi nakladnoy tovariga qarab shu tashkilot nomidan, uning asosiy hisob raqami bilan yaratiladi; ikkala tovar bo'lsa — ikkita nakladnoy. Faqat 6 oylik tovarli nakladnoyda (🔄) holat «Не оплачено» ga, tashkilot tovariga moslab o'zgartiriladi (ikki tashkilot tovari bo'lsa — ajratiladi; eski tashkilot shartnomasi mos kelmasa olib tashlanadi). Tashkilot topilmasa hech narsa o'zgartirilmaydi.
+
 Xavfsizlik: to'langan nakladnoy (Оплачено > 0) tegilmaydi; faqat 6 oylik tovarli nakladnoy ajratilmaydi; yangi nakladnoy yaratilmasa asl nakladnoy tovarlari qaytariladi; qayta ishga tushirish xavfsiz (ikkinchi marta ajratilmaydi). Tovar ro'yxati — `LONG_SHELF_KEYWORDS`.

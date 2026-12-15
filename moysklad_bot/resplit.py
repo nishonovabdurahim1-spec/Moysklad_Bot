@@ -147,10 +147,95 @@ def _state_href(d: dict) -> str:
     return ((d.get("state") or {}).get("meta") or {}).get("href", "")
 
 
-async def build_plan(agent: dict, start: date, end: date) -> list[dict]:
-    """Har bir nakladnoy uchun: {id, name, moment, kind, long:[(nom, miqdor)], paid, restate}. kind: split | only_long | paid
-    restate=True — faqat 6 oylik tovarli nakladnoy hali LONG_SHELF_STATE holatida emas (tasdiqlansa holati o'zgartiriladi)."""
-    long_href = (await _long_state()).get("href", "")
+def _org_href(d: dict) -> str:
+    return ((d.get("organization") or {}).get("meta") or {}).get("href", "")
+
+
+def _org_key(name: str | None) -> str:
+    return re.sub(r"[«»\"'“”„]", " ", autoship.norm(name)).replace("  ", " ")
+
+
+class Ctx:
+    """Bir ishga tushirish uchun: holat, tashkilotlar (tovar so'zi -> tashkilot + hisob raqami), shartnomalar keshi."""
+
+    def __init__(self, state_meta: dict, targets: list[tuple[str, dict, dict | None]]):
+        self.state_meta = state_meta
+        self.targets = targets                    # [(kalit so'z, tashkilot, hisob meta|None)]
+        self._contracts: dict[str, str] = {}
+
+    def target_of(self, name: str | None) -> tuple[dict, dict | None] | None:
+        n = autoship.norm(name)
+        for kw, org, acc in self.targets:
+            if autoship.norm(kw) in n:
+                return org, acc
+        return None
+
+    def groups(self, long_rows: list[dict]) -> list[tuple[tuple[dict, dict | None] | None, list[dict]]]:
+        """6 oylik qatorlarni tashkilot bo'yicha guruhlaydi (qoidalar tartibida; qoidaga tushmagani — oxirida, tashkiloti o'zgarmaydi)."""
+        out: dict[str, list] = {}
+        tgt: dict[str, tuple | None] = {}
+        for p in long_rows:
+            t = self.target_of((p.get("assortment") or {}).get("name"))
+            key = t[0]["meta"]["href"] if t else ""
+            out.setdefault(key, []).append(p)
+            tgt[key] = t
+        order = [o["meta"]["href"] for _, o, _ in self.targets] + [""]
+        return [(tgt[k], out[k]) for k in sorted(out, key=lambda k: order.index(k) if k in order else len(order))]
+
+    async def contract_fits(self, src: dict, org_href: str) -> bool:
+        href = ((src.get("contract") or {}).get("meta") or {}).get("href")
+        if not href:
+            return True
+        if href not in self._contracts:
+            try:
+                c = await api._request("GET", "/entity/contract/" + href.rsplit("/", 1)[-1])
+                self._contracts[href] = ((c.get("ownAgent") or {}).get("meta") or {}).get("href", "")
+            except api.MoySkladError:
+                self._contracts[href] = ""
+        return self._contracts[href] == org_href
+
+
+async def _org_account(org: dict) -> dict | None:
+    try:
+        rows = (await api._request("GET", f"/entity/organization/{org['id']}/accounts")).get("rows", [])
+    except api.MoySkladError:
+        return None
+    rows.sort(key=lambda a: not a.get("isDefault"))
+    return {"meta": rows[0]["meta"]} if rows else None
+
+
+async def make_ctx() -> Ctx:
+    targets = []
+    if config.LONG_SHELF_ORGS:
+        orgs = await api.list_organizations()
+        for kw, want in config.LONG_SHELF_ORGS:
+            w = _org_key(want)
+            found = [o for o in orgs if w and w in _org_key(o.get("name"))]
+            if len(found) != 1:
+                names = ", ".join(o.get("name", "?") for o in orgs)
+                raise ResplitError(f"«{want.strip()}» tashkiloti MoySklad'da {'topilmadi' if not found else 'bir nechta'}. Bor tashkilotlar: {names}")
+            targets.append((kw.strip(), found[0], await _org_account(found[0])))
+    return Ctx(await _long_state(), targets)
+
+
+def _org_name(t) -> str:
+    return t[0].get("name", "?") if t else ""
+
+
+def _primary(groups: list, src_org: str) -> int:
+    """Faqat 6 oylik nakladnoyda qaysi guruh asl nakladnoyda qoladi: tashkiloti mos kelgani, bo'lmasa summasi kattasi."""
+    for i, (t, _) in enumerate(groups):
+        if (t[0]["meta"]["href"] if t else src_org) == src_org:
+            return i
+    sums = [sum(p.get("quantity", 0) * p.get("price", 0) for p in rows) for _, rows in groups]
+    return sums.index(max(sums))
+
+
+async def build_plan(agent: dict, start: date, end: date, ctx: Ctx | None = None) -> list[dict]:
+    """Har bir nakladnoy uchun: {id, name, moment, kind, long, paid, restate, changes, new_orgs}. kind: split | only_long | paid
+    restate=True — faqat 6 oylik tovarli nakladnoyda nimadir o'zgaradi (holat, tashkilot yoki tashkilot bo'yicha ajratish)."""
+    ctx = ctx or await make_ctx()
+    long_href = ctx.state_meta.get("href", "")
     plan = []
     for d in await list_demands(agent, start, end):
         rows = await positions_of(d["id"])
@@ -158,8 +243,22 @@ async def build_plan(agent: dict, start: date, end: date) -> list[dict]:
         if not long_:
             continue
         kind = "paid" if _paid(d) > 0 else ("only_long" if not rest else "split")
+        groups = ctx.groups(long_)
+        changes, new_orgs = [], []
+        if kind == "split":
+            new_orgs = [_org_name(t) for t, _ in groups]
+        elif kind == "only_long":
+            pi = _primary(groups, _org_href(d))
+            t = groups[pi][0]
+            if _state_href(d) != long_href:
+                changes.append(f"holat → «{config.LONG_SHELF_STATE}»")
+            if t and t[0]["meta"]["href"] != _org_href(d):
+                changes.append(f"tashkilot → {t[0].get('name', '?')}")
+            new_orgs = [_org_name(t) for i, (t, _) in enumerate(groups) if i != pi]
+            if new_orgs:
+                changes.append("ajratiladi → " + ", ".join(n or "o'sha tashkilot" for n in new_orgs))
         plan.append({"id": d["id"], "name": d.get("name", "?"), "moment": d.get("moment"), "kind": kind, "paid": _paid(d),
-                     "restate": kind == "only_long" and _state_href(d) != long_href,
+                     "restate": bool(changes), "changes": changes, "new_orgs": new_orgs,
                      "long": [((p["assortment"].get("name") or "?"), p.get("quantity", 0)) for p in long_],
                      "sum": sum(p.get("quantity", 0) * p.get("price", 0) for p in long_) / 100})
     return plan
@@ -176,27 +275,33 @@ def _money(x: float) -> str:
 def format_plan(agent_name: str, start: date, end: date, plan: list[dict]) -> str:
     todo = [p for p in plan if p["kind"] == "split"]
     restate = [p for p in plan if p.get("restate")]
+    n_new = sum(len(p.get("new_orgs") or [1]) for p in todo) + sum(len(p.get("new_orgs") or []) for p in restate)
     st = _h(config.LONG_SHELF_STATE)
     lines = [f"📦 <b>{_h(agent_name)}</b> · {start:%d.%m.%Y} — {end:%d.%m.%Y}"]
     if not plan:
         return lines[0] + "\n\nBu davrda 6 oylik tovarli nakladnoy topilmadi."
-    head = f"6 oylik tovar bor nakladnoy: {len(plan)} ta; ajratiladi: <b>{len(todo)}</b> ta → {len(todo)} ta yangi nakladnoy («{st}»)"
+    head = f"6 oylik tovar bor nakladnoy: {len(plan)} ta; ajratiladi: <b>{len(todo)}</b> ta"
     if restate:
-        head += f"; holati «{st}» ga o'tkaziladi: <b>{len(restate)}</b> ta"
+        head += f"; o'zgartiriladi: <b>{len(restate)}</b> ta"
+    head += f"; yangi nakladnoy: {n_new} ta («{st}»)"
     lines.append(head + "\n")
     mark = {"split": "✂️", "only_long": "➖", "paid": "💳"}
     for p in plan[:40]:
         items = ", ".join(f"{_h(n)} ×{_qty(q)}" for n, q in p["long"][:4]) + (f" …+{len(p['long']) - 4}" if len(p["long"]) > 4 else "")
         if p["kind"] == "only_long":
-            note = f" — faqat 6 oylik tovar, holati «{st}» ga o'tkaziladi" if p.get("restate") else f" — faqat 6 oylik tovar, holati allaqachon «{st}»"
+            note = (" — " + "; ".join(_h(c) for c in p["changes"])) if p.get("restate") else " — faqat 6 oylik tovar, hammasi joyida"
+        elif p["kind"] == "split":
+            orgs = [o for o in p.get("new_orgs") or [] if o]
+            note = (" → yangi: " + ", ".join(_h(o) for o in orgs)) if orgs else ""
         else:
-            note = {"paid": f" — to'langan ({_money(p['paid'] / 100)}), o'tkazib yuboriladi"}.get(p["kind"], "")
+            note = f" — to'langan ({_money(p['paid'] / 100)}), o'tkazib yuboriladi"
         m = "🔄" if p.get("restate") else mark[p["kind"]]
         lines.append(f"{m} № {_h(p['name'])} · {_tash(p['moment'])}{note}\n    {items} · {_money(p.get('sum', 0))} so'm")
     if len(plan) > 40:
         lines.append(f"… yana {len(plan) - 40} ta")
-    lines.append("\nAjratilganda: asl nakladnoyda 6 oylik tovar qolmaydi (raqam, holat, sana o'zgarmaydi); yangi nakladnoy — xuddi shu sana-vaqt va shu zakazga bog'langan."
-                 + (f" Holati o'zgaradigan nakladnoyda faqat holat o'zgaradi (tovar, sana, summa o'zgarmaydi)." if restate else ""))
+    lines.append("\nAjratilganda: asl nakladnoyda 6 oylik tovar qolmaydi (raqam, holat, sana, tashkilot o'zgarmaydi); yangi nakladnoy — xuddi shu sana-vaqt, "
+                 "shu zakazga bog'langan, tovariga qarab tashkiloti: yogurt — Hasanov Goods, птичье молоко — Unigel Biznes (ikkalasi bo'lsa — ikkita nakladnoy)."
+                 + (" 🔄 nakladnoyda faqat ko'rsatilgan narsa o'zgaradi (sana, tovar, narx o'zgarmaydi)." if restate else ""))
     return "\n".join(lines)
 
 
@@ -220,9 +325,10 @@ def _clean_attrs(attrs: list[dict] | None) -> list[dict]:
     return out
 
 
-def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict) -> dict:
+def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict, target=None, keep_contract: bool = True) -> dict:
+    """target = (tashkilot, hisob) — berilsa yangi nakladnoy shu tashkilot nomidan; aks holda asl nakladnoy tashkiloti."""
     body: dict = {
-        "organization": {"meta": src["organization"]["meta"]},
+        "organization": {"meta": target[0]["meta"] if target else src["organization"]["meta"]},
         "agent": {"meta": src["agent"]["meta"]},
         "store": {"meta": src["store"]["meta"]},
         "moment": (src.get("moment") or "")[:19] or None,
@@ -231,7 +337,13 @@ def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict) -> dict:
         "applicable": bool(src.get("applicable", True)),
         "positions": [clean_position(p) for p in long_rows],
     }
-    for k in ("customerOrder", "contract", "project", "salesChannel"):
+    if target and target[0]["meta"]["href"] != _org_href(src):
+        if target[1]:
+            body["organizationAccount"] = target[1]
+    elif (src.get("organizationAccount") or {}).get("meta"):
+        body["organizationAccount"] = {"meta": src["organizationAccount"]["meta"]}
+    keys = ("customerOrder", "contract", "project", "salesChannel") if keep_contract else ("customerOrder", "project", "salesChannel")
+    for k in keys:
         if (src.get(k) or {}).get("meta"):
             body[k] = {"meta": src[k]["meta"]}
     for k in ("vatEnabled", "vatIncluded", "shipmentAddress"):
@@ -243,8 +355,42 @@ def new_demand_body(src: dict, long_rows: list[dict], state_meta: dict) -> dict:
     return {k: v for k, v in body.items() if v is not None}
 
 
-async def split_one(demand_id: str, state_meta: dict) -> dict:
-    """Bitta nakladnoyni ajratadi. {'status': 'done'|'skipped'|'error', 'name', 'new', 'text'}"""
+def _items(rows: list[dict]) -> str:
+    return ", ".join(f"{(p['assortment'].get('name') or '?')} ×{_qty(p.get('quantity', 0))}" for p in rows)
+
+
+async def _create_groups(src: dict, groups: list, ctx: Ctx) -> tuple[list[dict], str | None]:
+    """Har bir guruh uchun yangi nakladnoy. Xato bo'lsa — shu chaqiruvda yaratilganlarni o'chiradi. (yaratilganlar, xato matni)"""
+    created = []
+    for t, rows in groups:
+        org_href = t[0]["meta"]["href"] if t else _org_href(src)
+        keep = org_href == _org_href(src) or await ctx.contract_fits(src, org_href)
+        try:
+            created.append(await api._request("POST", "/entity/demand",
+                                              json_body=new_demand_body(src, rows, ctx.state_meta, t, keep_contract=keep)))
+        except api.MoySkladError as e:
+            for c in created:
+                try:
+                    await api._request("DELETE", f"/entity/demand/{c['id']}")
+                except api.MoySkladError:
+                    logger.exception("Yangi nakladnoy %s ni qaytarib o'chirib bo'lmadi", c.get("name"))
+                    return created, f"{e}; avval yaratilgan № {c.get('name', '?')} ham o'chmay qoldi"
+            return [], str(e)
+    return created, None
+
+
+async def _restore(demand_id: str, name: str, all_clean: list[dict], moved: list[dict], err: str) -> dict:
+    try:
+        await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"positions": all_clean})
+    except api.MoySkladError:
+        logger.exception("Nakladnoy %s tovarlarini tiklab bo'lmadi", name)
+        return {"status": "error", "name": name,
+                "text": f"yangi nakladnoy yaratilmadi ({err}) va asl nakladnoy tovarlarini ham tiklab bo'lmadi! 6 oylik tovar: {_items(moved)}"}
+    return {"status": "error", "name": name, "text": f"yangi nakladnoy yaratilmadi ({err}); asl nakladnoy avvalgi holatiga qaytarildi"}
+
+
+async def split_one(demand_id: str, ctx: Ctx) -> dict:
+    """Bitta nakladnoyni ajratadi (6 oylik tovar tashkilot bo'yicha 1-2 ta yangi nakladnoyga). {'status', 'name', 'text'}"""
     src = await api._request("GET", f"/entity/demand/{demand_id}")
     name = src.get("name", "?")
     if _paid(src) > 0:
@@ -260,49 +406,72 @@ async def split_one(demand_id: str, state_meta: dict) -> dict:
         await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"positions": [clean_position(p) for p in rest]})
     except api.MoySkladError as e:
         return {"status": "error", "name": name, "text": f"asl nakladnoyni o'zgartirib bo'lmadi, hech narsa o'zgarmadi ({e})"}
-    try:
-        new = await api._request("POST", "/entity/demand", json_body=new_demand_body(src, long_, state_meta))
-    except api.MoySkladError as e:
-        try:
-            await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"positions": all_clean})
-        except api.MoySkladError:
-            logger.exception("Nakladnoy %s tovarlarini tiklab bo'lmadi", name)
-            return {"status": "error", "name": name,
-                    "text": f"yangi nakladnoy yaratilmadi ({e}) va asl nakladnoy tovarlarini ham tiklab bo'lmadi! "
-                            f"6 oylik tovar: " + ", ".join(f"{n} ×{_qty(q)}" for n, q in
-                                                          [((p['assortment'].get('name') or '?'), p.get('quantity', 0)) for p in long_])}
-        return {"status": "error", "name": name, "text": f"yangi nakladnoy yaratilmadi ({e}); asl nakladnoy avvalgi holatiga qaytarildi"}
-    return {"status": "done", "name": name, "new": new.get("name", "?"), "text": f"→ yangi № {new.get('name', '?')}"}
+    created, err = await _create_groups(src, ctx.groups(long_), ctx)
+    if err:
+        return await _restore(demand_id, name, all_clean, long_, err)
+    news = [c.get("name", "?") for c in created]
+    return {"status": "done", "name": name, "new": news[0] if news else "?", "text": "→ yangi " + ", ".join(f"№ {n}" for n in news)}
 
 
-async def restate_one(demand_id: str, state_meta: dict) -> dict:
-    """Faqat 6 oylik tovarli nakladnoyning holatini LONG_SHELF_STATE ga o'tkazadi (boshqa hech narsa o'zgarmaydi)."""
+async def restate_one(demand_id: str, ctx: Ctx) -> dict:
+    """Faqat 6 oylik tovarli nakladnoy: holat → LONG_SHELF_STATE, tashkilot → tovariga mos; ikki tashkilot tovari bo'lsa — ajratadi.
+    Sana, tovar narxi va miqdori o'zgarmaydi."""
     src = await api._request("GET", f"/entity/demand/{demand_id}")
     name = src.get("name", "?")
     if _paid(src) > 0:
         return {"status": "skipped", "name": name, "text": "to'langan nakladnoy — tegilmadi"}
-    rest, long_ = split_rows(await positions_of(demand_id))
+    rows = await positions_of(demand_id)
+    rest, long_ = split_rows(rows)
     if not long_ or rest:
         return {"status": "skipped", "name": name, "text": "endi faqat 6 oylik tovar emas — tegilmadi"}
-    if _state_href(src) == state_meta.get("href"):
-        return {"status": "skipped", "name": name, "text": f"holati allaqachon «{config.LONG_SHELF_STATE}»"}
-    try:
-        await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"state": {"meta": state_meta}})
-    except api.MoySkladError as e:
-        return {"status": "error", "name": name, "text": f"holatni o'zgartirib bo'lmadi ({e})"}
-    back = await api._request("GET", f"/entity/demand/{demand_id}")
-    if _state_href(back) != state_meta.get("href"):
-        return {"status": "error", "name": name, "text": "holat o'zgarmadi (MoySklad qaytarib o'qilganda)"}
-    return {"status": "done", "name": name, "text": f"holati → «{config.LONG_SHELF_STATE}»"}
+    groups = ctx.groups(long_)
+    pi = _primary(groups, _org_href(src))
+    t, keep_rows = groups[pi]
+    others = [g for i, g in enumerate(groups) if i != pi]
+    done: list[str] = []
+    if others:
+        all_clean = [clean_position(p) for p in rows]
+        try:
+            await api._request("PUT", f"/entity/demand/{demand_id}", json_body={"positions": [clean_position(p) for p in keep_rows]})
+        except api.MoySkladError as e:
+            return {"status": "error", "name": name, "text": f"nakladnoyni o'zgartirib bo'lmadi, hech narsa o'zgarmadi ({e})"}
+        created, err = await _create_groups(src, others, ctx)
+        if err:
+            return await _restore(demand_id, name, all_clean, [p for _, rs_ in others for p in rs_], err)
+        done.append("ajratildi → yangi " + ", ".join(f"№ {c.get('name', '?')}" for c in created))
+    body: dict = {}
+    if _state_href(src) != ctx.state_meta.get("href"):
+        body["state"] = {"meta": ctx.state_meta}
+    want_org = t[0]["meta"]["href"] if t else _org_href(src)
+    if want_org != _org_href(src):
+        body["organization"] = {"meta": t[0]["meta"]}
+        body["organizationAccount"] = t[1]                       # yangi tashkilot hisobi (yo'q bo'lsa — bo'sh)
+        if not await ctx.contract_fits(src, want_org):
+            body["contract"] = None                              # eski tashkilot shartnomasi yangisiga to'g'ri kelmaydi
+    if not body and not done:
+        return {"status": "skipped", "name": name, "text": "hammasi joyida (holat va tashkilot to'g'ri)"}
+    if body:
+        try:
+            await api._request("PUT", f"/entity/demand/{demand_id}", json_body=body)
+        except api.MoySkladError as e:
+            return {"status": "error", "name": name, "text": "; ".join(done + [f"holat/tashkilotni o'zgartirib bo'lmadi ({e})"])}
+        back = await api._request("GET", f"/entity/demand/{demand_id}")
+        if _state_href(back) != ctx.state_meta.get("href") or _org_href(back) != want_org:
+            return {"status": "error", "name": name, "text": "; ".join(done + ["MoySklad qaytarib o'qilganda o'zgarish ko'rinmadi"])}
+        if "state" in body:
+            done.append(f"holati → «{config.LONG_SHELF_STATE}»")
+        if "organization" in body:
+            done.append(f"tashkilot → {t[0].get('name', '?')}" + (" (shartnoma olib tashlandi)" if "contract" in body else ""))
+    return {"status": "done", "name": name, "text": "; ".join(done)}
 
 
 async def apply(demand_ids: list[str], restate_ids: list[str] | tuple = ()) -> list[dict]:
-    state_meta = await _long_state()
+    ctx = await make_ctx()
     results = []
     jobs = [(did, split_one) for did in demand_ids] + [(did, restate_one) for did in restate_ids]
     for did, fn in jobs:                                     # ketma-ket: MoySklad so'rov limiti va xavfsizlik
         try:
-            results.append(await fn(did, state_meta))
+            results.append(await fn(did, ctx))
         except Exception as e:
             logger.exception("Ajratishda xato: %s", did)
             results.append({"status": "error", "name": did, "text": f"kutilmagan xato: {e}"})

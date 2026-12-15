@@ -35,7 +35,7 @@ class HandlerTests(Base):
         c = call("rs:go")
         await h.cb_go(c)
         self.assertEqual(len(self.api.d["a"]["_rows"]), 1)
-        self.assertIn("bajarildi <b>1</b>", c.message.answer.await_args_list[-1].args[0])
+        self.assertIn("bajarildi <b>2</b>", c.message.answer.await_args_list[-1].args[0])     # ajratish + tashkilot
 
     async def test_confirm_without_preview_and_cancel(self):
         c = call("rs:go")
