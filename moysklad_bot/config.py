@@ -201,3 +201,16 @@ DEBT_LIVE = os.getenv("DEBT_LIVE", "1").strip().lower() in ("1", "true", "yes")
 STORE_SHORT_NAMES = os.getenv("STORE_SHORT_NAMES", "green life=G.life;новый цех=Цех;сергили=Serg.").strip()
 STOCK_LOW_CELL = float(os.getenv("STOCK_LOW_CELL", "10") or 10)      # bitta omborda shundan kam qolsa — sariq
 STOCK_LOW_TOTAL = float(os.getenv("STOCK_LOW_TOTAL", "20") or 20)    # jami shundan kam qolsa — «Kam qolgan» filtri
+
+# --- Excel buyurtmalar (do'kon zanjiri, masalan «Теген»): fayl -> kontragent -> zakaz -> otgruzka ---
+EXCEL_ORG_KEYWORDS = [k.strip().lower() for k in os.getenv("EXCEL_ORG_KEYWORDS", "unigel").split(",") if k.strip()]   # «Поставщик» mos kelmasa
+EXCEL_STORE_KEYWORD = os.getenv("EXCEL_STORE_KEYWORD", "").strip().lower()        # bo'sh = standart otgruzka ombori (SHIP_STORE_KEYWORD)
+EXCEL_DEMAND_STATE = os.getenv("EXCEL_DEMAND_STATE", "").strip()                  # bo'sh = standart otgruzka holati
+EXCEL_TAG = os.getenv("EXCEL_TAG", "").strip()                                    # yangi kontragentga qo'yiladigan teg; bo'sh = fayldagi «Компания»
+
+# --- 6 oylik mahsulotlar («Птичье молоко», «Пробиотик»...): «свои» tochkalar zakazida ular alohida nakladnoyga ajratiladi ---
+# Nomida shu so'zlardan biri bor tovar «uzoq muddatli» hisoblanadi. Alohida nakladnoy: LONG_SHELF_STATE holati («Не оплачено»),
+# sana — otgruzka qilingan kun. O'chirish: LONG_SHELF_SPLIT=0
+LONG_SHELF_SPLIT = os.getenv("LONG_SHELF_SPLIT", "1").strip().lower() not in ("0", "false", "no", "off", "")
+LONG_SHELF_KEYWORDS = [k.strip().lower() for k in os.getenv("LONG_SHELF_KEYWORDS", "птичье молоко,пробиотик").split(",") if k.strip()]
+LONG_SHELF_STATE = os.getenv("LONG_SHELF_STATE", "Не оплачено").strip()

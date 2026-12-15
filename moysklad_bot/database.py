@@ -156,6 +156,16 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS excel_orders (     -- Excel buyurtmalar (do'kon zanjiri): № -> holat
+                number TEXT PRIMARY KEY, store TEXT NOT NULL DEFAULT '', payload TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'waiting',   -- waiting (narx/kontragent kutilmoqda) | order (zakaz bor) | done
+                note TEXT NOT NULL DEFAULT '', order_id TEXT NOT NULL DEFAULT '', order_name TEXT NOT NULL DEFAULT '',
+                demand_name TEXT NOT NULL DEFAULT '', total REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0)
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS comment_aliases (    -- «Izoh lug'ati»: tochka yozuvi -> MoySklad mahsuloti (admin o'rgatadi)
                 alias   TEXT PRIMARY KEY,        -- solishtirish kaliti (kichik harf, lotin->kirill)
                 phrase  TEXT NOT NULL,           -- admin yozgandek ko'rinadigan nom
@@ -435,3 +445,35 @@ def count_log_list(limit: int = 50) -> list[dict]:
     with _conn() as conn:
         rows = conn.execute("SELECT * FROM count_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+# ----------------------------------------------------------------------
+# Excel buyurtmalar (do'kon zanjiri): bitta buyurtma — bitta zakaz + otgruzka (qayta yuborilsa takrorlanmaydi)
+# ----------------------------------------------------------------------
+def excel_get(number: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM excel_orders WHERE number = ?", (number,)).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["payload"] = json.loads(d["payload"] or "{}")
+    return d
+
+
+def excel_save(number: str, **fields) -> None:
+    """Yozuvni yaratadi yoki berilgan maydonlarni yangilaydi (payload — dict)."""
+    if "payload" in fields:
+        fields["payload"] = json.dumps(fields["payload"], ensure_ascii=False)
+    now = int(time.time())
+    with _conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO excel_orders (number, created_at, updated_at) VALUES (?, ?, ?)", (number, now, now))
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        conn.execute(f"UPDATE excel_orders SET {cols + ', ' if cols else ''}updated_at = ? WHERE number = ?",  # noqa: S608 — ustun nomlari kodda
+                     (*fields.values(), now, number))
+
+
+def excel_open(limit: int = 200) -> list[dict]:
+    """Tugallanmagan (kutayotgan yoki zakazi bor, otgruzkasi yo'q) buyurtmalar."""
+    with _conn() as conn:
+        rows = conn.execute("SELECT * FROM excel_orders WHERE status != 'done' ORDER BY created_at, number LIMIT ?", (limit,)).fetchall()
+    return [{**dict(r), "payload": json.loads(r["payload"] or "{}")} for r in rows]

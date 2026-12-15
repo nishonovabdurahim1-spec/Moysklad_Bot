@@ -412,27 +412,54 @@ async def apply_comment_items(ctx: dict) -> list[str]:
 
 async def create_shipment(order_id: str, store_id: str | None = None,
                           state_name: str | None = None, promote: bool = False,
-                          moment: str | None = None) -> dict:
+                          moment: str | None = None, exact: bool = False, org: dict | None = None) -> dict:
     """Admin ✅ bosganda: buyurtmani qayta o'qiydi (o'zgargan bo'lishi mumkin) va otgruzka yaratadi.
     store_id / state_name — standart ombor / otgruzka holatini almashtirish (ilovadan tanlanganda).
-    promote=True — «Новый» buyurtma ham to'g'ridan-to'g'ri otgruzka qilinadi (avval «Собран» bo'ladi)."""
+    promote=True — «Новый» buyurtma ham to'g'ridan-to'g'ri otgruzka qilinadi (avval «Собран» bo'ladi).
+    exact=True — miqdorlar aynan zakazdagidek qoladi (standartga yaxlitlash va izohni AI bilan tahlil qilish o'chiriladi: Excel zakaz uchun).
+    org — tashkilotni majburan almashtirish (Excel'dagi «Поставщик» bo'yicha tanlangan)."""
     ctx = await prepare(order_id, promote=promote)
+    if org:
+        ctx["org"] = org
     if store_id:
         stores = await draft_store.get_catalog("store")
         st = next((x for x in stores if x["id"] == store_id), None)
         if st is None:
             raise ShippingError("Tanlangan ombor topilmadi.")
         ctx["store"] = {"name": st["name"], "meta": api.make_meta("store", store_id)["meta"]}
-    adjustments = await apply_standards(ctx)
-    notes = await apply_comment_items(ctx)
+    adjustments = [] if exact else await apply_standards(ctx)
+    notes = [] if exact else await apply_comment_items(ctx)
     state_meta = await get_demand_state_meta(state_name)
     payment_attr = await get_payment_attribute()
-    body = build_demand_body(ctx, state_meta, payment_attr)
-    moment = moment or business_moment(ctx["order"].get("moment"))     # qo'lda tanlangan bo'lmasa — zakaz sanasi qoidasi bo'yicha
-    if moment:
-        body["moment"] = moment
-    logger.info("Otgruzka yaratilmoqda: buyurtma %s", ctx["order"].get("name"))
-    demand = await api._request("POST", "/entity/demand", json_body=body)
+    long_pos: list[dict] = []
+    if not exact and await _split_applies(ctx):
+        ctx["positions"], long_pos = await split_long_positions(ctx)
+    docs = []                                              # [(ctx, state, moment, izoh, long_shelf)] — ketma-ket yaratiladi
+    if ctx.get("positions") or not long_pos:           # ajratish bo'lmasa — avvalgidek bitta hujjat
+        docs.append((ctx, state_meta, moment or business_moment(ctx["order"].get("moment")), "", False))    # qo'lda tanlangan bo'lmasa — zakaz sanasi qoidasi
+    if long_pos:
+        long_state = await get_demand_state_meta(config.LONG_SHELF_STATE)
+        docs.append(({**ctx, "positions": long_pos}, long_state, moment or business_moment(_now_msk_str()), "6 oylik tovar", True))   # sana — otgruzka kuni
+    created: list[dict] = []
+    for dctx, st, mom, desc, is_long in docs:
+        body = build_demand_body(dctx, st, payment_attr)
+        if mom:
+            body["moment"] = mom
+        if desc:
+            body["description"] = desc
+        logger.info("Otgruzka yaratilmoqda: buyurtma %s%s", ctx["order"].get("name"), " (6 oylik)" if is_long else "")
+        try:
+            created.append(await api._request("POST", "/entity/demand", json_body=body))
+        except api.MoySkladError as e:
+            if not created:
+                raise
+            await _rollback(created, e)                    # ikkinchi hujjat yaratilmadi — birinchisini ham o'chiramiz (qayta urinish toza bo'lsin)
+    demand = created[0]
+    if len(created) == 2:
+        notes = notes + [f"📦 6 oylik tovar alohida nakladnoyda: {created[1].get('name', '?')} («{config.LONG_SHELF_STATE}»)"]
+        demand["_long"] = {"id": created[1].get("id"), "name": created[1].get("name")}
+    elif long_pos:
+        notes = notes + [f"📦 Faqat 6 oylik tovar: nakladnoy «{config.LONG_SHELF_STATE}» holatida, sana — otgruzka kuni"]
     if notes:
         demand["_notes"] = notes
         logger.info("Izoh bo'yicha (%s): %s", ctx["order"].get("name"), "; ".join(notes))
@@ -440,6 +467,55 @@ async def create_shipment(order_id: str, store_id: str | None = None,
         demand["_adjustments"] = adjustments
         logger.info("Standartga yaxlitlandi (%s): %s", ctx["order"].get("name"), "; ".join(adjustments))
     return demand
+
+
+def _now_msk_str() -> str:
+    return (datetime.utcnow() + timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def is_long_shelf(name: str | None) -> bool:
+    n = norm(name)
+    return bool(n) and any(norm(k) in n for k in config.LONG_SHELF_KEYWORDS)
+
+
+async def _split_applies(ctx: dict) -> bool:
+    """Qoida faqat «свои» guruhidagi tochkalar uchun."""
+    if not config.LONG_SHELF_SPLIT or not config.LONG_SHELF_KEYWORDS:
+        return False
+    href = ((ctx.get("agent") or {}).get("meta") or {}).get("href", "")
+    return await is_auto_agent_any(_id_from_href(href))
+
+
+async def split_long_positions(ctx: dict) -> tuple[list[dict], list[dict]]:
+    """ctx["positions"] ni (oddiy, 6 oylik) ga bo'ladi. Nom — zakaz qatoridan, topilmasa MoySklad'dan (izohdan qo'shilganlar uchun)."""
+    names = {((r.get("assortment") or {}).get("meta") or {}).get("href"): (r.get("assortment") or {}).get("name")
+             for r in ctx.get("rows") or []}
+    rest, long_pos = [], []
+    for pos in ctx["positions"]:
+        href = (pos.get("assortment", {}).get("meta") or {}).get("href")
+        name = names.get(href)
+        if not name and href:
+            try:
+                name = (await api._request("GET", href)).get("name")
+            except api.MoySkladError:
+                name = None
+        (long_pos if is_long_shelf(name) else rest).append(pos)
+    return rest, long_pos
+
+
+async def _rollback(created: list[dict], err: Exception) -> None:
+    deleted = []
+    for d in created:
+        try:
+            await api._request("DELETE", f"/entity/demand/{d['id']}")
+            deleted.append(d.get("name", "?"))
+        except api.MoySkladError:
+            logger.exception("Otgruzkani o'chirib bo'lmadi: %s", d.get("name"))
+    left = [d.get("name", "?") for d in created if d.get("name", "?") not in deleted]
+    if left:
+        raise ShippingError(f"6 oylik tovar nakladnoyi yaratilmadi ({err}). Asosiy nakladnoy {', '.join(left)} yaratilgan va o'chirilmadi — "
+                            f"MoySklad'da uni qo'lda o'chirib, qayta urinib ko'ring.")
+    raise ShippingError(f"6 oylik tovar nakladnoyi yaratilmadi ({err}). Hech narsa yaratilmadi — qayta urinib ko'ring.")
 
 
 async def mark_order_done(order_id: str) -> bool:

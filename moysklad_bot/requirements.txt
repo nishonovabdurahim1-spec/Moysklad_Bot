@@ -2,3 +2,5 @@ aiogram==3.13.1
 aiohttp==3.10.10
 python-dotenv==1.0.1
 reportlab>=4.2
+xlrd>=2.0.1
+openpyxl>=3.1

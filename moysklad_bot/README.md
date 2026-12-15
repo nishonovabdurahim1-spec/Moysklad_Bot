@@ -211,6 +211,30 @@ lug'atda yo'q va aniq topilmagan narsa taxmin qilinmaydi — otgruzka izohida «
 Admin izohga «=», «->», «aslida» bilan tuzatish yozsa (`gorila 1 блок = Горилла 12 шт`), AI faqat tuzatilgan variantni oladi.
 API (faqat admin): `GET/POST/DELETE /api/comment-aliases`.
 
+### 📦 6 oylik mahsulotlar — alohida nakladnoy
+
+«свои» guruhidagi tochkalar zakazida nomida **«Птичье молоко»** yoki **«Пробиотик»** bor tovar (Торт Птичье молоко ham) bo'lsa, otgruzka avtomatik **ikkiga bo'linadi**:
+oddiy tovarlar — odatdagi nakladnoy («Точка», zakaz sanasi), 6 oylik tovarlar — **alohida nakladnoy**: holati **«Не оплачено»**, izohi «6 oylik tovar»,
+sanasi — **otgruzka qilingan kun**. Zakazda faqat 6 oylik tovar bo'lsa — bitta nakladnoy («Не оплачено»). Ikkalasi bir zakazga bog'langan.
+Ikkinchi nakladnoy yaratilmasa, birinchisi ham o'chiriladi (qayta urinish toza bo'lsin); o'chirib bo'lmasa, qaysi nakladnoy qolgani xabarda aytiladi.
+Mini App, Telegram tugmasi va avto-otgruzka — hammasida bir xil ishlaydi. Viloyat va Excel buyurtmalarga tegmaydi.
+Sozlamalar (ixtiyoriy): `LONG_SHELF_KEYWORDS` (`птичье молоко,пробиотик`), `LONG_SHELF_STATE` (`Не оплачено`), `LONG_SHELF_SPLIT=0` — o'chirish.
+MoySklad'da otgruzka holatlari orasida «Не оплачено» bo'lishi kerak, aks holda xabar chiqadi.
+
+### 📦 Excel buyurtmalar (do'kon zanjiri, masalan «Теген»)
+
+Botga buyurtma faylini (.xls/.xlsx) yuboring — bir nechtasini birdan (albom) ham mumkin. Bot har fayl uchun:
+1. **Kontragent** = fayldagi do'kon nomi («13 Наманган»). Topilmasa yaratiladi (manzil va «Компания» tegi bilan) va buyurtma **kutishda** qoladi.
+2. Siz MoySklad'da kontragentga **narx turini** belgilaysiz, so'ng `/excel` → **▶️ Kutayotganlarni otgruzka qilish** (faylni qayta yuborish shart emas; qayta yuborsangiz ham bo'ladi).
+3. **Narx** — fayldan emas (u har faylda har xil), kontragentning narx turi bo'yicha mahsulot narxi. Narx topilmasa otgruzka **qilinmaydi**.
+4. Mahsulot **shtrix-kod** bo'yicha topiladi (keyin artikul/kod, keyin aniq nom). Topilmasa yoki ikkita chiqsa otgruzka qilinmaydi — yarim buyurtma yaratilmaydi.
+5. «Заказ покупателя» (holat «Собран») yaratiladi va darrov «Отгрузка» qilinadi. Miqdorlar aynan fayldagidek (standartga yaxlitlash va izoh AI'si o'chirilgan).
+6. Tashkilot — fayldagi «Поставщик» bo'yicha. Bir xil buyurtma raqami ikki marta otgruzka bo'lmaydi.
+
+Oxirida bitta xulosa: ✅ otgruzka, 🆕 yangi kontragent, ⏳ narx/mahsulot muammosi, ❌ xato, ↩️ avval qilingan.
+Sozlamalar (ixtiyoriy): `EXCEL_ORG_KEYWORDS` (unigel), `EXCEL_STORE_KEYWORD` (bo'sh = standart otgruzka ombori), `EXCEL_DEMAND_STATE`, `EXCEL_TAG`.
+Kutubxonalar: `xlrd` (.xls), `openpyxl` (.xlsx) — requirements.txt'da bor.
+
 ### 📦 Qoldiq jadvali va qorong'i mavzu
 
 **Qoldiq → Ko'rish**: qidiruvsiz ham barcha mahsulotlar jadvalda, har ombor alohida ustunda (`G.life | Цех | Serg. | Jami`).
@@ -279,3 +303,17 @@ Ilovani haqiqiy brauzerda sinash (ixtiyoriy): `pip install playwright && playwri
 - Tahrirlash rejimi (miqdor/mahsulotni tugma orqali o'zgartirish)
 - Hujjatlarni avtomatik «provesti» qilish
 - Rasm sifatida yuborilgan hujjat (file) larni ham tahlil qilish
+
+## ✂️ Eski nakladnoylarni 6 oylik tovar bo'yicha ajratish (`/ajrat`)
+
+MoySklad'da allaqachon yaratilgan nakladnoylar ichidagi «Птичье молоко» / «Пробиотик» tovarlarni alohida nakladnoyga chiqaradi (adminlar uchun).
+
+```
+/ajrat Межик сити 01.10.2026 15.12.2026
+```
+
+1. Bot kontragentni topadi (bir nechta bo'lsa — aniqroq yozishni so'raydi) va davrdagi (Toshkent sanasi bilan) nakladnoylarni tekshiradi. Sanalar berilmasa — oxirgi 90 kun.
+2. **Ko'rib chiqish** chiqadi (hech narsa o'zgarmaydi): qaysi nakladnoyda qaysi tovar ajraladi. «✅ Ajratish» bosilgandagina ishlaydi.
+3. Har bir nakladnoy uchun: asl nakladnoyda faqat qolgan tovarlar qoladi (raqam, holat, sana o'zgarmaydi); 6 oylik tovarlar uchun **yangi nakladnoy** — xuddi shu sana-vaqt, shu zakazga bog'langan, holati `LONG_SHELF_STATE` («Не оплачено»), izohi «6 oylik tovar».
+
+Xavfsizlik: to'langan nakladnoy (Оплачено > 0) tegilmaydi; faqat 6 oylik tovarli nakladnoy ajratilmaydi; yangi nakladnoy yaratilmasa asl nakladnoy tovarlari qaytariladi; qayta ishga tushirish xavfsiz (ikkinchi marta ajratilmaydi). Tovar ro'yxati — `LONG_SHELF_KEYWORDS`.

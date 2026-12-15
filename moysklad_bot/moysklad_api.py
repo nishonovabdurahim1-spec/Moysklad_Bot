@@ -356,9 +356,9 @@ async def search_counterparty(query: str, limit: int = 5) -> list[dict]:
     return data.get("rows", [])
 
 
-async def create_counterparty(name: str) -> dict:
-    """Yangi kontragent yaratadi (qidiruvda topilmaganda)."""
-    return await _request("POST", "/entity/counterparty", json_body={"name": name})
+async def create_counterparty(name: str, extra: dict | None = None) -> dict:
+    """Yangi kontragent yaratadi (qidiruvda topilmaganda). extra — qo'shimcha maydonlar (actualAddress, description, tags...)."""
+    return await _request("POST", "/entity/counterparty", json_body={**(extra or {}), "name": name})
 
 
 # ----------------------------------------------------------------------
