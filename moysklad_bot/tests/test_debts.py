@@ -210,3 +210,59 @@ def test_other_user_and_stale_session_rejected(chat):
     no = msg()
     asyncio.run(qarz._start(no, 1, "yo'q-bunaqa"))
     assert "topilmadi" in no.answer.await_args.args[0]
+
+
+def test_week_and_month_helpers(ms):
+    dems = asyncio.run(debts.unpaid_demands("c1"))
+    assert debts.week_start(date(2026, 12, 10)) == date(2026, 12, 7)
+    weeks = debts.by_week(dems)
+    assert weeks[0] == (date(2026, 12, 7), 1, 50000)                                  # 19005 (08.12)
+    assert [(y, m, n) for y, m, n, _ in debts.by_month(dems)] == [(2026, 12, 1), (2026, 11, 1), (2026, 10, 1), (2026, 6, 1)]
+    assert debts.month_range(2026, 12) == (date(2026, 12, 1), date(2026, 12, 31))
+    assert debts.month_range(2026, 2) == (date(2026, 2, 1), date(2026, 2, 28))
+
+
+def test_chat_this_week_close_all(chat):
+    m = msg()
+    asyncio.run(qarz._start(m, 1, "Навои"))
+    sid = next(iter(qarz._Q))
+    assert f"qw:{sid}:20261207" in btns(m) and f"qW:{sid}" in btns(m) and f"qO:{sid}" in btns(m)
+    c = cb(f"qw:{sid}:20261207")
+    asyncio.run(qarz.cb_week(c))
+    text = c.message.edit_text.await_args.args[0]
+    assert "07.12–13.12.2026" in text and "1 ta nakladnoy" in text and "№19005" in text and "№19003" not in text
+    y = cb(f"qy:{sid}")
+    asyncio.run(qarz.cb_scope_all(y))
+    conf = y.message.edit_text.await_args.args[0]
+    assert "1 ta nakladnoy" in conf and "500" in conf
+    asyncio.run(qarz.cb_pay(cb(f"qp:{sid}:cashin")))
+    assert len(chat.posts) == 1 and chat.posts[0][1]["operations"][0]["linkedSum"] == 50000
+
+
+def test_chat_month_then_amount_and_pick(chat):
+    asyncio.run(qarz._start(msg(), 1, "Навои"))
+    sid = next(iter(qarz._Q))
+    w = cb(f"qO:{sid}")
+    asyncio.run(qarz.cb_months(w))
+    assert "Noyabr 2026" in str(w.message.edit_text.await_args.kwargs["reply_markup"])
+    c = cb(f"qo:{sid}:202611")
+    asyncio.run(qarz.cb_month(c))
+    assert "Noyabr 2026" in c.message.edit_text.await_args.args[0] and "№19003" in c.message.edit_text.await_args.args[0]
+    asyncio.run(qarz.cb_amount(cb(f"qs:{sid}")))
+    big = msg("5000")                                                                  # noyabr qarzi faqat 3 000
+    asyncio.run(qarz.on_text(big))
+    assert "katta" in big.answer.await_args.args[0]
+    ok = msg("1000")
+    asyncio.run(qarz.on_text(ok))
+    text = ok.answer.await_args.args[0]
+    assert "№19003" in text and "qisman" in text and "№19001" not in text
+    asyncio.run(qarz.cb_toggle(cb(f"qt:{sid}:0")))                                     # ro'yxat — shu oy ichidan
+    assert qarz._Q[sid]["sel"] == {"d3"}
+
+
+def test_empty_week_alerts(chat):
+    asyncio.run(qarz._start(msg(), 1, "Навои"))
+    sid = next(iter(qarz._Q))
+    c = cb(f"qw:{sid}:20260302")
+    asyncio.run(qarz.cb_week(c))
+    assert c.answer.await_args.kwargs.get("show_alert") is True

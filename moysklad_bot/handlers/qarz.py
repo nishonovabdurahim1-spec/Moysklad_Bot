@@ -2,7 +2,8 @@
 
 Oldin har bir otgruzkaga kirib «to'landi» qilib, alohida pul kirimi (приходный ордер) yaratish kerak edi. Endi:
   1. kontragent nomini yozasiz -> yopilmagan otgruzkalar va ularning yoshi (0–30 kun, 31–90 ...) ko'rinadi;
-  2. nimani yopishni tanlaysiz: so'nggi 1/3/6/12 oy, hammasi, kerakli nakladnoylarni belgilab, yoki summa yozib (eng eskisidan);
+  2. nimani yopishni tanlaysiz: bu/o'tgan hafta, kerakli hafta yoki oy, so'nggi 1/3/6/12 oy, hammasi;
+     tanlangan davr ichida — hammasini, kerakli nakladnoylarni belgilab, yoki summa yozib (eng eskisidan);
   3. tasdiqlaysiz va naqd (приходный ордер) yoki bank (входящий платёж) turini tanlaysiz — bitta hujjat hammasini yopadi.
 Hujjat yaratilgach har bir otgruzka haqiqatan to'langan bo'lganini qayta tekshiradi.
 """
@@ -56,7 +57,8 @@ def _new(user_id: int) -> str:
     _purge()
     sid = uuid.uuid4().hex[:8]
     _Q[sid] = {"user": user_id, "created": time.time(), "agent": None, "cands": [], "dems": [], "sel": set(),
-               "alloc": [], "busy": False, "done": False}
+               "alloc": [], "busy": False, "done": False,
+               "scope": None, "label": ""}
     _QA[user_id] = {"sid": sid, "stage": "search", "t": time.time()}
     try:        # boshqa matnli oqim (viloyat o'rgatish) bilan to'qnashmasin
         from . import viloyat_chat
@@ -74,6 +76,19 @@ def _sess(cb: CallbackQuery, sid: str) -> dict | None:
 # ----------------------------------------------------------------------
 # Ko'rinishlar
 # ----------------------------------------------------------------------
+def _scope(s: dict) -> list[dict]:
+    """Tanlangan davrdagi nakladnoylar (davr tanlanmagan bo'lsa — hammasi)."""
+    return s["dems"] if s.get("scope") is None else s["scope"]
+
+
+def _set_scope(s: dict, dems: list[dict] | None, label: str = "") -> None:
+    s["scope"], s["label"], s["sel"] = dems, label, set()
+
+
+def _day(d: dict, fmt: str = "%d.%m.%y") -> str:
+    return d["day"].strftime(fmt) if d["day"] else "?"
+
+
 def v_summary(s: dict) -> tuple[str, InlineKeyboardMarkup]:
     dems = s["dems"]
     total = sum(d["due"] for d in dems)
@@ -83,7 +98,10 @@ def v_summary(s: dict) -> tuple[str, InlineKeyboardMarkup]:
     lines += ["", "<i>Hisob otgruzkalar bo'yicha; MoySklad'dagi umumiy balans (avans, qaytarish) bilan farq qilishi mumkin.</i>",
               "", "Qaysi qarzni yopamiz?"]
     sid = s["sid"]
+    mon = debts.week_start(debts.today())
     return "\n".join(lines), _kb([
+        [("📅 Bu hafta", f"qw:{sid}:{mon:%Y%m%d}"), ("📅 O'tgan hafta", f"qw:{sid}:{mon - debts.timedelta(days=7):%Y%m%d}")],
+        [("🗓 Haftani tanlash", f"qW:{sid}"), ("🗓 Oyni tanlash", f"qO:{sid}")],
         [("📅 So'nggi 1 oy", f"qm:{sid}:1"), ("3 oy", f"qm:{sid}:3")],
         [("6 oy", f"qm:{sid}:6"), ("1 yil", f"qm:{sid}:12")],
         [(f"🔢 Hammasi ({len(dems)} ta)", f"qm:{sid}:all")],
@@ -92,15 +110,43 @@ def v_summary(s: dict) -> tuple[str, InlineKeyboardMarkup]:
         [("❌ Bekor qilish", f"qx:{sid}")]])
 
 
+def v_weeks(s: dict) -> tuple[str, InlineKeyboardMarkup]:
+    sid = s["sid"]
+    rows = [[(f"{debts.week_label(w)} · {n} ta · {debts.money(sm)}", f"qw:{sid}:{w:%Y%m%d}")] for w, n, sm in debts.by_week(s["dems"])[:12]]
+    rows.append([("↩️ Orqaga", f"qb:{sid}")])
+    return f"🗓 <b>{esc(s['agent']['name'])}</b> — qaysi hafta? (qarzi bor haftalar, yangisidan)", _kb(rows)
+
+
+def v_months(s: dict) -> tuple[str, InlineKeyboardMarkup]:
+    sid = s["sid"]
+    rows = [[(f"{debts.month_label(y, m)} · {n} ta · {debts.money(sm)}", f"qo:{sid}:{y}{m:02d}")] for y, m, n, sm in debts.by_month(s["dems"])[:18]]
+    rows.append([("↩️ Orqaga", f"qb:{sid}")])
+    return f"🗓 <b>{esc(s['agent']['name'])}</b> — qaysi oy? (qarzi bor oylar, yangisidan)", _kb(rows)
+
+
+def v_scope(s: dict) -> tuple[str, InlineKeyboardMarkup]:
+    sid, dems = s["sid"], _scope(s)
+    lines = [f"📆 <b>{esc(s['agent']['name'])}</b> — {esc(s['label'])}",
+             f"📄 {len(dems)} ta nakladnoy · qarz <b>{debts.money(sum(d['due'] for d in dems))}</b> so'm", ""]
+    lines += [f"• №{esc(d['name'])} · {_day(d)} · {debts.money(d['due'])}" for d in dems[:12]]
+    if len(dems) > 12:
+        lines.append(f"… va yana {len(dems) - 12} ta")
+    lines += ["", "Bu davrda nimani yopamiz?"]
+    return "\n".join(lines), _kb([
+        [(f"✅ Hammasini ({len(dems)} ta)", f"qy:{sid}")],
+        [("☑️ Nakladnoylarni o'zim tanlayman", f"ql:{sid}:0")],
+        [("💰 Summa bo'yicha (eng eskisidan)", f"qs:{sid}")],
+        [("↩️ Orqaga", f"qb:{sid}"), ("❌ Bekor", f"qx:{sid}")]])
+
+
 def v_list(s: dict, page: int) -> tuple[str, InlineKeyboardMarkup]:
-    dems, sid = s["dems"], s["sid"]
+    dems, sid = _scope(s), s["sid"]
     pages = max(1, -(-len(dems) // _PAGE))
     page = max(0, min(page, pages - 1))
     rows = []
     for i in range(page * _PAGE, min(len(dems), (page + 1) * _PAGE)):
         d = dems[i]
-        day = d["day"].strftime("%d.%m.%y") if d["day"] else "?"
-        rows.append([(f"{'☑️' if d['id'] in s['sel'] else '⬜'} №{d['name']} · {day} · {debts.money(d['due'])}", f"qt:{sid}:{i}")])
+        rows.append([(f"{'☑️' if d['id'] in s['sel'] else '⬜'} №{d['name']} · {_day(d)} · {debts.money(d['due'])}", f"qt:{sid}:{i}")])
     nav = []
     if page > 0:
         nav.append(("◀️", f"ql:{sid}:{page - 1}"))
@@ -111,14 +157,15 @@ def v_list(s: dict, page: int) -> tuple[str, InlineKeyboardMarkup]:
     chosen = [d for d in dems if d["id"] in s["sel"]]
     if chosen:
         rows.append([(f"✅ Tanlanganlarni yopish ({len(chosen)} ta · {debts.money(sum(d['due'] for d in chosen))})", f"qk:{sid}")])
-    rows.append([("↩️ Orqaga", f"qb:{sid}")])
-    return f"☑️ <b>{esc(s['agent']['name'])}</b> — yopiladigan nakladnoylarni belgilang:", _kb(rows)
+    rows.append([("↩️ Orqaga", f"qv:{sid}" if s.get("scope") is not None else f"qb:{sid}")])
+    period = f" ({esc(s['label'])})" if s.get("scope") is not None else ""
+    return f"☑️ <b>{esc(s['agent']['name'])}</b>{period} — yopiladigan nakladnoylarni belgilang:", _kb(rows)
 
 
 def v_confirm(s: dict) -> tuple[str, InlineKeyboardMarkup]:
     alloc, sid = s["alloc"], s["sid"]
     total = sum(p for _, p in alloc)
-    lines = [f"🧾 <b>{esc(s['agent']['name'])}</b> — to'lovni tasdiqlang", ""]
+    lines = [f"🧾 <b>{esc(s['agent']['name'])}</b> — to'lovni tasdiqlang" + (f" ({esc(s['label'])})" if s.get("label") else ""), ""]
     for d, p in alloc[:25]:
         day = d["day"].strftime("%d.%m.%Y") if d["day"] else "?"
         part = f" <i>(qisman, qarz {debts.money(d['due'])})</i>" if p < d["due"] else ""
@@ -231,12 +278,88 @@ async def cb_mode(callback: CallbackQuery):
     s = _sess(callback, sid)
     if not s or not s["agent"]:
         return await _gone(callback)
+    _set_scope(s, None, "hammasi" if m == "all" else f"so'nggi {m} oy")
     alloc = debts.select_recent(s["dems"], None if m == "all" else int(m))
     if not alloc:
         await callback.answer("Bu davrda yopilmagan nakladnoy yo'q.", show_alert=True)
         return
     await callback.answer()
     text, kb = _to_confirm(s, alloc)
+    await safe_edit(callback.message, text, kb)
+
+
+@router.callback_query(F.data.startswith("qW:"))
+async def cb_weeks(callback: CallbackQuery):
+    s = _sess(callback, callback.data.split(":", 1)[1])
+    if not s or not s["agent"]:
+        return await _gone(callback)
+    await callback.answer()
+    text, kb = v_weeks(s)
+    await safe_edit(callback.message, text, kb)
+
+
+@router.callback_query(F.data.startswith("qO:"))
+async def cb_months(callback: CallbackQuery):
+    s = _sess(callback, callback.data.split(":", 1)[1])
+    if not s or not s["agent"]:
+        return await _gone(callback)
+    await callback.answer()
+    text, kb = v_months(s)
+    await safe_edit(callback.message, text, kb)
+
+
+async def _show_scope(callback: CallbackQuery, s: dict, dems: list[dict], label: str) -> None:
+    if not dems:
+        await callback.answer(f"{label}: yopilmagan nakladnoy yo'q.", show_alert=True)
+        return
+    _set_scope(s, dems, label)
+    await callback.answer()
+    text, kb = v_scope(s)
+    await safe_edit(callback.message, text, kb)
+
+
+@router.callback_query(F.data.startswith("qw:"))
+async def cb_week(callback: CallbackQuery):
+    _, sid, key = callback.data.split(":")
+    s = _sess(callback, sid)
+    if not s or not s["agent"]:
+        return await _gone(callback)
+    try:
+        mon = debts.datetime.strptime(key, "%Y%m%d").date()
+    except ValueError:
+        return await _gone(callback)
+    sun = mon + debts.timedelta(days=6)
+    await _show_scope(callback, s, debts.in_range(s["dems"], mon, sun), f"hafta {debts.week_label(mon)}")
+
+
+@router.callback_query(F.data.startswith("qo:"))
+async def cb_month(callback: CallbackQuery):
+    _, sid, key = callback.data.split(":")
+    s = _sess(callback, sid)
+    if not s or not s["agent"] or not (key.isdigit() and len(key) == 6 and 1 <= int(key[4:]) <= 12):
+        return await _gone(callback)
+    y, m = int(key[:4]), int(key[4:])
+    start, end = debts.month_range(y, m)
+    await _show_scope(callback, s, debts.in_range(s["dems"], start, end), debts.month_label(y, m))
+
+
+@router.callback_query(F.data.startswith("qv:"))
+async def cb_scope(callback: CallbackQuery):
+    s = _sess(callback, callback.data.split(":", 1)[1])
+    if not s or not s["agent"] or s.get("scope") is None:
+        return await _gone(callback)
+    await callback.answer()
+    text, kb = v_scope(s)
+    await safe_edit(callback.message, text, kb)
+
+
+@router.callback_query(F.data.startswith("qy:"))
+async def cb_scope_all(callback: CallbackQuery):
+    s = _sess(callback, callback.data.split(":", 1)[1])
+    if not s or not s["agent"] or not _scope(s):
+        return await _gone(callback)
+    await callback.answer()
+    text, kb = _to_confirm(s, [(d, d["due"]) for d in _scope(s)])
     await safe_edit(callback.message, text, kb)
 
 
@@ -255,9 +378,9 @@ async def cb_list(callback: CallbackQuery):
 async def cb_toggle(callback: CallbackQuery):
     _, sid, i = callback.data.split(":")
     s = _sess(callback, sid)
-    if not s or not i.isdigit() or int(i) >= len(s["dems"]):
+    if not s or not i.isdigit() or int(i) >= len(_scope(s)):
         return await _gone(callback)
-    d = s["dems"][int(i)]
+    d = _scope(s)[int(i)]
     s["sel"] ^= {d["id"]}
     await callback.answer()
     text, kb = v_list(s, int(i) // _PAGE)
@@ -285,11 +408,12 @@ async def cb_amount(callback: CallbackQuery):
     s = _sess(callback, sid)
     if not s or not s["agent"]:
         return await _gone(callback)
-    total = sum(d["due"] for d in s["dems"])
+    total = sum(d["due"] for d in _scope(s))
     _QA[callback.from_user.id] = {"sid": sid, "stage": "amount", "t": time.time()}
     await callback.answer()
+    period = f" ({esc(s['label'])})" if s.get("scope") is not None else ""
     await callback.message.answer(f"💰 Qancha to'lov olindi? Summani yozing (so'mda, masalan <code>5000000</code> yoki <code>5 mln</code>).\n"
-                                  f"Jami qarz: {debts.money(total)}. Eng eski nakladnoydan boshlab yopiladi, oxirgisi qisman bo'lishi mumkin.")
+                                  f"Qarz{period}: {debts.money(total)}. Eng eski nakladnoydan boshlab yopiladi, oxirgisi qisman bo'lishi mumkin.")
 
 
 @router.callback_query(F.data.startswith("qb:"))
@@ -299,6 +423,7 @@ async def cb_back(callback: CallbackQuery):
     if not s or not s["agent"]:
         return await _gone(callback)
     s["alloc"] = []
+    _set_scope(s, None)
     await callback.answer()
     text, kb = v_summary(s)
     await safe_edit(callback.message, text, kb)
@@ -427,10 +552,10 @@ async def on_text(message: Message):
     if amount is None:
         await message.answer("Summani raqam bilan yozing (masalan <code>5000000</code>).")
         return
-    total = sum(d["due"] for d in s["dems"])
+    total = sum(d["due"] for d in _scope(s))
     if amount > total:
-        await message.answer(f"Summa umumiy qarzdan ({debts.money(total)}) katta. Kamroq summa yozing.")
+        await message.answer(f"Summa tanlangan qarzdan ({debts.money(total)}) katta. Kamroq summa yozing.")
         return
     _QA.pop(message.from_user.id, None)
-    text, kb = _to_confirm(s, debts.allocate(s["dems"], amount))
+    text, kb = _to_confirm(s, debts.allocate(_scope(s), amount))
     await message.answer(text, reply_markup=kb)

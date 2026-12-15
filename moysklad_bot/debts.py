@@ -81,6 +81,54 @@ def select_recent(dems: list[dict], months: int | None) -> list[tuple[dict, int]
     return [(d, d["due"]) for d in dems if d["day"] and d["day"] >= since]
 
 
+MONTHS = ("", "yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr")
+
+
+def week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())                          # dushanba
+
+
+def in_range(dems: list[dict], start: date, end: date) -> list[dict]:
+    """[start, end] (ikkalasi ham kiradi) kunlaridagi otgruzkalar."""
+    return [d for d in dems if d["day"] and start <= d["day"] <= end]
+
+
+def week_label(monday: date) -> str:
+    sun = monday + timedelta(days=6)
+    return f"{monday:%d.%m}–{sun:%d.%m.%Y}"
+
+
+def month_label(y: int, m: int) -> str:
+    return f"{MONTHS[m].capitalize()} {y}"
+
+
+def month_range(y: int, m: int) -> tuple[date, date]:
+    nxt = date(y + (m == 12), m % 12 + 1, 1)
+    return date(y, m, 1), nxt - timedelta(days=1)
+
+
+def by_week(dems: list[dict]) -> list[tuple[date, int, int]]:
+    """Qarzi bor haftalar, yangisidan: [(dushanba, soni, qarz)]."""
+    acc: dict[date, list[int]] = {}
+    for d in dems:
+        if d["day"]:
+            a = acc.setdefault(week_start(d["day"]), [0, 0])
+            a[0] += 1
+            a[1] += d["due"]
+    return [(k, n, sm) for k, (n, sm) in sorted(acc.items(), reverse=True)]
+
+
+def by_month(dems: list[dict]) -> list[tuple[int, int, int, int]]:
+    """Qarzi bor oylar, yangisidan: [(yil, oy, soni, qarz)]."""
+    acc: dict[tuple[int, int], list[int]] = {}
+    for d in dems:
+        if d["day"]:
+            a = acc.setdefault((d["day"].year, d["day"].month), [0, 0])
+            a[0] += 1
+            a[1] += d["due"]
+    return [(y, m, n, sm) for (y, m), (n, sm) in sorted(acc.items(), reverse=True)]
+
+
 def allocate(dems: list[dict], amount: int) -> list[tuple[dict, int]]:
     """Summani eng eski otgruzkadan boshlab taqsimlaydi; oxirgisi qisman bo'lishi mumkin."""
     left, out = amount, []
