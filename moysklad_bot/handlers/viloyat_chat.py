@@ -235,6 +235,9 @@ async def cb_agent(callback: CallbackQuery):
     s["agent_id"] = cands[int(k)]["id"]
     _remember_branch(s, cands[int(k)]["name"])
     await callback.answer("Tanlandi ✅")
+    # Qayta tekshirish ~10 soniya oladi: eski tugmalarni darrov olib tashlaymiz, aks holda ish tugagandek ko'rinadi
+    await safe_edit(callback.message, f"🏪 Kontragent tanlandi: <b>{esc(cands[int(k)]['name'])}</b>\n"
+                                      "⏳ Nakladnoy tekshirilmoqda… Keyin «✅ Nakladnoy yaratish» tugmasi chiqadi.")
     await _edit(callback, sid)
 
 
