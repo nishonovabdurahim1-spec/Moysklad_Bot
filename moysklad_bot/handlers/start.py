@@ -34,6 +34,7 @@ HELP = (
     "/stock nom — qoldiqni ko'rish (qaysi ombordan — so'rayman)\n"
     "/search — mahsulot qidirish\n"
     "/qarz — kontragent qarzdorligini yopish (to'lov hujjati bilan)\n"
+    "/tochka_qarz — «Точка» holatidagi nakladnoylar qarzini bitta tugma bilan yopish\n"
     "/qarzlar — muddati o'tgan qarzdorlar (har hafta o'zi ham xabar beradi)\n"
     "/kamqoldi — kam qolgan va tugagan tovarlar (har kuni ertalab o'zi ham xabar beradi)\n"
     "/ostatka — qoldiq ro'yxatini MoySklad bilan tenglashtirish (ro'yxatni «ОСТАТОК ...» sarlavhasi bilan yuboring)\n"
