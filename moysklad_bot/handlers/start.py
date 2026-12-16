@@ -37,6 +37,7 @@ HELP = (
     "/tochka_qarz — «Точка» holatidagi nakladnoylar qarzini bitta tugma bilan yopish\n"
     "/qarzlar — muddati o'tgan qarzdorlar (har hafta o'zi ham xabar beradi)\n"
     "/kamqoldi — kam qolgan va tugagan tovarlar (har kuni ertalab o'zi ham xabar beradi)\n"
+    "/salesdoc — Sales Doctor qoldig'ini MoySklad bilan solishtirish (agentlar uchun)\n"
     "/ostatka — qoldiq ro'yxatini MoySklad bilan tenglashtirish (ro'yxatni «ОСТАТОК ...» sarlavhasi bilan yuboring)\n"
     "/zanjir — zanjir (Excel) zakazlari holati; Excel faylni (yoki ko'p fayl bitta ZIP'da) shunchaki yuboring\n"
     "/quti — «1 quti = nechta dona» ni o'rgatish (izohdagi quti uchun)\n\n"

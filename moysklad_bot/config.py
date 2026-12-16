@@ -215,6 +215,22 @@ STOCK_LOW_TOTAL = float(os.getenv("STOCK_LOW_TOTAL", "20") or 20)    # jami shun
 STOCK_ALERT_AT = os.getenv("STOCK_ALERT_AT", "09:00").strip()
 STOCK_ALERT_OUT = os.getenv("STOCK_ALERT_OUT", "1").strip().lower() not in ("0", "false", "no", "off", "")   # 0 = «Tugagan» qismi chiqmaydi
 
+# --- Sales Doctor (SalesDoc) qoldiq sinxroni (salesdoc_sync.py, /salesdoc) ---
+# MoySklad qoldig'i (qoldiq − rezerv) agentlar ishlaydigan Sales Doctor omborlariga yoziladi.
+# SALESDOC_LOGIN / SALESDOC_PASSWORD — Sales Doctor'da bot uchun ochilgan ALOHIDA API foydalanuvchisi (faqat Render Environment'da).
+SALESDOC_URL = os.getenv("SALESDOC_URL", "").strip()                  # masalan https://mondo.salesdoc.io
+SALESDOC_LOGIN = os.getenv("SALESDOC_LOGIN", "").strip()
+SALESDOC_PASSWORD = os.getenv("SALESDOC_PASSWORD", "")
+# off = faqat /salesdoc da ko'rsatadi; manual = /salesdoc da «Yuborish» tugmasi; auto = har SALESDOC_EVERY daqiqada o'zi yozadi
+SALESDOC_MODE = os.getenv("SALESDOC_MODE", "off").strip().lower()
+SALESDOC_EVERY = int(os.getenv("SALESDOC_EVERY", "10") or 10)
+SALESDOC_QTY = os.getenv("SALESDOC_QTY", "available").strip().lower()      # available = qoldiq − rezerv; stock = faqat qoldiq
+# «Sales Doctor ombori=MoySklad ombori, yana biri; ...» (nomning bir qismi yetarli). Bo'sh: nomi bir xil omborlar;
+# Sales Doctor'da bitta ombor bo'lsa — MoySklad'ning hamma omborlari yig'indisi.
+SALESDOC_STORES = os.getenv("SALESDOC_STORES", "").strip()
+# Bir ombordagi moslangan tovarlarning shuncha ulushi birdan 0 ga tushsa — yozilmaydi (xato o'qishdan himoya)
+SALESDOC_MAX_ZERO = float(os.getenv("SALESDOC_MAX_ZERO", "0.3") or 0.3)
+
 # Zanjir (masalan «Теген») Excel zakazlari: fayl yuborilsa zakaz ochiladi va avtomatik otgruzka qilinadi.
 # CHAIN_AUTO_SHIP=0 — faqat zakaz (zakaz pokupatelya) ochiladi, otgruzka qo'lda.
 CHAIN_AUTO_SHIP = os.getenv("CHAIN_AUTO_SHIP", "1").strip().lower() not in ("0", "false", "no", "off", "")
