@@ -104,6 +104,8 @@ def score(query: str, name: str) -> float:
         return 0.9 + 0.05 * len(q) / max(len(c), 1)
     q = [t for t in q if t not in GENERIC] or q          # «Mondo», «Cono» ko'p tochkada bor — o'xshashlikka qo'shilmasin
     c = [t for t in c if t not in GENERIC] or c
+    if sorted(q) == sorted(c):                           # faqat «Mondo»/«Cono» farq qiladi: «Сеул Мун (Мондо)» ≠ «Сеул мун Cono»
+        return 0.88
     a, b = " ".join(q), " ".join(c)
     return max(difflib.SequenceMatcher(None, a, b).ratio(),
                difflib.SequenceMatcher(None, " ".join(sorted(q)), " ".join(sorted(c))).ratio())
@@ -139,12 +141,42 @@ async def load_counterparties() -> list[dict]:
     return out
 
 
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def agent_id_of(line: str) -> str | None:
+    """Qator kontragent id'si (yoki uni o'z ichiga olgan MoySklad havolasi) bo'lsa — id, aks holda None."""
+    s = (line or "").strip()
+    m = _UUID.search(s)
+    if not m:
+        return None
+    if m.group(0) == s or "moysklad" in s.lower():
+        return m.group(0).lower()
+    return None
+
+
 def match_names(names: list[str], agents: list[dict]) -> dict:
     """-> {"exact": [(nom, agent)], "fuzzy": [(nom, agent)], "ambiguous": [(nom, [agent...])], "missing": [nom]}
     exact — nomi bir xil (yoki kontragent nomi uni to'liq o'z ichiga oladi); fuzzy — eng o'xshashi, aniq ajralib turadi
     (saqlanadi, lekin tekshirish uchun alohida ko'rsatiladi); ambiguous — bir nechta o'xshash (saqlanmaydi)."""
     res = {"exact": [], "fuzzy": [], "ambiguous": [], "missing": []}
+    by_id = {a["id"]: a for a in agents}
     for nm in names:
+        cid = agent_id_of(nm)
+        if cid:                                          # MoySklad'dagi kontragent id'si yoki havolasi
+            if cid in by_id:
+                res["exact"].append((by_id[cid]["name"], by_id[cid]))
+            else:
+                res["missing"].append(nm)
+            continue
+        same = [a for a in agents if tokens(a["name"]) == tokens(nm)]
+        own = [a for a in same if a.get("own")]
+        if len(same) == 1 or len(own) == 1:              # nomi aynan bir xil — o'xshashlar emas, o'zi olinadi
+            res["exact"].append((nm, same[0] if len(same) == 1 else own[0]))
+            continue
+        if len(same) > 1:                                # MoySklad'da bir xil nomli bir nechta kontragent
+            res["ambiguous"].append((nm, same[:3]))
+            continue
         scored = sorted(((score(nm, a["name"]) + (0.03 if a.get("own") else 0), a) for a in agents),
                         key=lambda x: -x[0])
         scored = [(s, a) for s, a in scored if s >= 0.7][:5]
@@ -196,7 +228,7 @@ def format_match(res: dict, *, saved: int | None = None, total: int | None = Non
             lines.append(f"ℹ️ {', '.join(esc(n) for n in nms)} — MoySklad'da bitta kontragent: {esc(agent)}")
     if res["fuzzy"] or res["ambiguous"] or res["missing"]:
         lines.append("")
-        lines.append("To'g'rilash: /tochka_qosh va keyingi qatorlarda MoySklad'dagi aniq nom; "
+        lines.append("To'g'rilash: /tochka_qosh va keyingi qatorlarda MoySklad'dagi aniq nom (yoki kontragent havolasi); "
                      "noto'g'risini /tochka_ochir bilan olib tashlang.")
     return "\n".join(lines).strip()
 

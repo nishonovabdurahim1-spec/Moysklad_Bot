@@ -104,6 +104,36 @@ def test_match_paper_names_to_counterparties():
     assert "Тошкент сити" in txt and "Taxminan" in txt and "Сергили Корзинка / Сергили Жиз-Биз" in txt
 
 
+
+def test_exact_name_wins_over_cono_and_numbered_twins():
+    """«Сеул Мун (Мондо)» aniq yozilsa — Cono va «- 2» lar bo'lsa ham o'zi olinadi (avval «bir nechta o'xshash» edi)."""
+    agents = [{"id": "s1", "name": "Сеул мун Cono", "own": True},
+              {"id": "s2", "name": "Сеул Мун (Мондо)", "own": True},
+              {"id": "s3", "name": "Сеул мун - 2.", "own": True},
+              {"id": "h1", "name": "High Town Cono", "own": True},
+              {"id": "h2", "name": "High Town Mondo", "own": False},
+              {"id": "e1", "name": "Эко бозор", "own": False},
+              {"id": "e2", "name": "эко БОЗОР", "own": False}]
+    res = tw.match_names(["Сеул Мун (Мондо)", "High Town Mondo", "сеул мун cono", "Эко бозор", "Сеул Мун"], agents)
+    exact = {nm: a["id"] for nm, a in res["exact"]}
+    assert exact == {"Сеул Мун (Мондо)": "s2", "High Town Mondo": "h2", "сеул мун cono": "s1"}
+    amb = dict(res["ambiguous"])
+    assert {a["id"] for a in amb["Эко бозор"]} == {"e1", "e2"}          # bir xil nomli ikkita kontragent — so'raladi
+    assert "Сеул Мун" in amb                                            # qaysi Сеул Мун ekani noma'lum — so'raladi
+    assert tw.score("High Town Mondo", "High Town Cono") < tw.score("High Town Mondo", "High Town Mondo")
+
+
+def test_match_by_counterparty_id_or_link():
+    uid = "0b7f3c2e-1a2b-11ef-0a80-0d4e00123456"
+    agents = [{"id": uid, "name": "Сеул Мун (Мондо)", "own": True}, {"id": "x", "name": "Сеул мун Cono", "own": True}]
+    assert tw.agent_id_of(uid) == uid
+    assert tw.agent_id_of(f"https://online.moysklad.ru/app/#company/edit?id={uid.upper()}") == uid
+    assert tw.agent_id_of("Сеул Мун") is None
+    res = tw.match_names([f"https://online.moysklad.ru/app/#company/edit?id={uid}",
+                          "11111111-2222-3333-4444-555555555555"], agents)
+    assert [(nm, a["id"]) for nm, a in res["exact"]] == [("Сеул Мун (Мондо)", uid)]
+    assert res["missing"] == ["11111111-2222-3333-4444-555555555555"]
+
 def test_seed_runs_once_and_reports(monkeypatch, tmp_path):
     seed = tmp_path / "seed.json"
     seed.write_text(json.dumps({"names": ["Бахор", "Чиланзар Хокимият", "Тошкент сити"]}), encoding="utf-8")

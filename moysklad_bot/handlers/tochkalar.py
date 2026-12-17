@@ -28,6 +28,7 @@ HELP = (
     "Ro'yxatni berish: /tochkalar va keyingi qatorlarda har bir tochka nomi, masalan:\n"
     "<code>/tochkalar\nБахор\nЧиланзар Мондо\nАлгоритм</code>\n"
     "Qo'shish: /tochka_qosh, olib tashlash: /tochka_ochir (xuddi shunday, nomlar keyingi qatorlarda).\n"
+    "Nom o'rniga MoySklad'dagi kontragent havolasi yoki id'sini ham yozsa bo'ladi.\n"
     "Hozir tekshirish: /zakazsiz, yordamchilar qoldiq xabari: /tochka_ostatka"
 )
 
@@ -100,7 +101,9 @@ async def cmd_remove(message: Message, command: CommandObject):
     watch = database.tochka_watch_all()
     gone, unknown = [], []
     for nm in names:
-        hit = [w for w in watch if tw.tokens(nm) in (tw.tokens(w["agent_name"]), tw.tokens(w.get("label") or ""))]
+        cid = tw.agent_id_of(nm)
+        hit = [w for w in watch if (cid and w["agent_id"] == cid)
+               or (not cid and tw.tokens(nm) in (tw.tokens(w["agent_name"]), tw.tokens(w.get("label") or "")))]
         if hit:
             database.tochka_watch_remove([w["agent_id"] for w in hit])
             gone += [w["agent_name"] for w in hit]
