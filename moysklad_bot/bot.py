@@ -43,7 +43,7 @@ async def start_web_server(bot: Bot | None = None) -> web.AppRunner:
     """Veb-serverni PORT da ishga tushiradi (Render port kutadi; Mini App shu yerdan xizmat qiladi)."""
     runner = web.AppRunner(create_app(warm_cache=True, bot=bot))  # MoySklad ma'lumotnomalari oldindan yuklanadi
     await runner.setup()
-    await web.TCPSite(runner, "0.0.0.0", config.PORT).start()
+    await web.TCPSite(runner, config.WEB_HOST, config.PORT).start()
     logger.info("Veb-server ishga tushdi: port %s", config.PORT)
     return runner
 

@@ -37,6 +37,7 @@ PAYMENT_ATTR_NAME = os.getenv("PAYMENT_ATTR_NAME", "Тип оплаты").strip(
 # Telegram Mini App HTTPS manzili. Render'da RENDER_EXTERNAL_URL avtomatik beriladi.
 WEBAPP_URL = (os.getenv("WEBAPP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
 PORT = int(os.getenv("PORT", "8080") or 8080)
+WEB_HOST = os.getenv("WEB_HOST", "0.0.0.0").strip() or "0.0.0.0"   # Windows/tunnel: 127.0.0.1
 
 # --- Anthropic (Claude) ---
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
