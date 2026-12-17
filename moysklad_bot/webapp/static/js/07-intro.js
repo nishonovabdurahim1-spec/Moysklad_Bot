@@ -26,7 +26,9 @@ const Intro = (() => {
   const cv = document.getElementById("introfx"), ctx = cv.getContext("2d");
   let W = 0, H = 0, dpr = 1, raf = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const COLORS = ["#FF9A66", "#FF7A3D", "#8F7BFF", "#FFFFFF", "#B7A9FF"];
+  // zarracha ranglari — tanlangan mavzudan. Faqat hex qiymatli o'zgaruvchilar (canvas color-mix/var ni tushunmaydi)
+  const cssv = (n, d) => { const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : d; };
+  const COLORS = [cssv("--coral", "#FF7A3D"), cssv("--coral", "#FF7A3D"), cssv("--vio", "#8F7BFF"), "#FFFFFF", cssv("--vio", "#B7A9FF")];
   let stars = [], boxes = [], sparks = [], burst = false;
   function size() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);

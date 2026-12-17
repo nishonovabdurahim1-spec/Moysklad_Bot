@@ -272,10 +272,13 @@ Sozlamalar (Render → Environment, ixtiyoriy): `STORE_SHORT_NAMES` (`green life
 
 **☀/🌙 tugmasi** (tepada o'ngda) yorug' va qorong'i mavzuni almashtiradi; tanlov telefonda eslab qolinadi (birinchi marta — Telegram mavzusi bo'yicha).
 
-### 🎨 Ranglar (Smart Diller binafsha + apelsin)
-Standart mavzu: chuqur indigo + och lavanda + apelsin tugmalar + binafsha statistika. Sarlavhadagi **🎨** tugmasi
-**Apelsin** mavzusiga almashtiradi (tanlov telefonda saqlanadi). Ranglar `webapp/static/app.css` boshidagi
-`--navy`, `--cream`, `--coral`, `--vio` o'zgaruvchilarida; `tests/test_palette.py` har ikki mavzuda matn o'qilishini tekshiradi.
+### 🎨 Ranglar: 10 ta mavzu
+Ilova har ochilganda 10 ta mavzudan biri tasodifiy tanlanadi (oldingisi takrorlanmaydi): Lavanda, Zumrad, Okean,
+Grafit + Laym, Anor, Quyosh, Osmon, Lola, Dengiz, Qahva. Har birida o'z ranglari, shrifti (Google Fonts), ikonka uslubi
+va burchaklari bor. Sarlavhadagi **🎨 (palitra)** tugmasi navbatdagi mavzuga o'tkazadi, ☀/🌙 esa qorong'i rejimni
+yoqadi (urg'u ranglari mavzudan olinadi). Asosiy (Lavanda) ranglar `webapp/static/app.css` boshidagi `--navy`, `--cream`,
+`--coral`, `--vio` o'zgaruvchilarida, qolganlari `html[data-skin="..."]` bloklarida; ro'yxat `index.html` dagi `SKINS`.
+`tests/test_palette.py` har bir mavzuda matn o'qilishini tekshiradi.
 
 ## 🚀 Birinchi ishga tushirish
 

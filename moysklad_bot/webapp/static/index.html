@@ -8,6 +8,40 @@
 <title>MoySklad</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="stylesheet" href="/static/app.css?v=__V__">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>
+/* ===== 🎨 Mavzular: ilova har ochilganda tasodifiy biri tanlanadi (oxirgisi takrorlanmaydi) =====
+   kalit -> [nomi, Google Fonts oilalari (bo'sh = tizim shrifti)]. Ranglar va shakl CSS dagi html[data-skin=...] bloklarida. */
+window.SKINS = {
+  lavanda: ["Lavanda", ""],
+  zumrad:  ["Zumrad", "Manrope:wght@500;600;700;800"],
+  okean:   ["Okean", "Inter:wght@400;500;600;700;800"],
+  laym:    ["Grafit + Laym", "Golos+Text:wght@400;500;600;700;800&family=Unbounded:wght@500;700;800"],
+  anor:    ["Anor", "Nunito:wght@400;600;700;800;900"],
+  quyosh:  ["Quyosh", "Rubik:wght@400;500;600;700;800"],
+  osmon:   ["Osmon", "Noto+Sans:wght@400;600;700;800&family=Montserrat:wght@600;700;800"],
+  lola:    ["Lola", "Nunito:wght@400;600;700;800;900&family=Comfortaa:wght@600;700"],
+  dengiz:  ["Dengiz", "Fira+Sans:wght@400;500;600;700;800"],
+  qahva:   ["Qahva", "PT+Sans:wght@400;700&family=Lora:wght@600;700"]
+};
+window.setSkin = function (key) {
+  if (!window.SKINS[key]) key = "lavanda";
+  document.documentElement.dataset.skin = key;
+  try { localStorage.setItem("skin", key); } catch (e) { /* xotira yopiq — jim */ }
+  var fam = window.SKINS[key][1], link = document.getElementById("skinfont");
+  if (fam) {
+    if (!link) { link = document.createElement("link"); link.id = "skinfont"; link.rel = "stylesheet"; document.head.appendChild(link); }
+    link.href = "https://fonts.googleapis.com/css2?family=" + fam + "&display=swap";
+  } else if (link) link.remove();
+};
+(function () {
+  var keys = Object.keys(window.SKINS), last = null;
+  try { last = localStorage.getItem("skin"); } catch (e) { /* jim */ }
+  var pool = keys.filter(function (k) { return k !== last; });
+  window.setSkin(pool[Math.floor(Math.random() * pool.length)]);
+})();
+</script>
 </head>
 <body>
 <div id="intro" aria-label="MoySklad">
@@ -25,7 +59,7 @@
     <div class="in-bar"><i id="introbar"></i></div>
     <div class="in-msg" id="intromsg">Yuklanmoqda…</div>
   </div>
-  <div class="in-ver">v64</div>
+  <div class="in-ver">v65</div>
   <button class="in-skip" id="introskip" type="button">O'tkazib yuborish ›</button>
 </div>
 <div id="app"><div class="center"><div class="spin"></div>Yuklanmoqda...</div></div>

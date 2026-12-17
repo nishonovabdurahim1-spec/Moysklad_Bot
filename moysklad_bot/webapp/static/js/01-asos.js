@@ -16,32 +16,49 @@ const fmt = n => Number(n || 0).toLocaleString("ru-RU", {maximumFractionDigits: 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 const DIRS = {supply: "📥 Kirim", demand: "📤 Chiqim", loss: "🗑️ Списание", customerorder: "🧾 Zakaz"};
 const DIR_META = {
-  supply: {emoji: "📥", title: "Kirim", cap: "Postavshikdan"},
-  demand: {emoji: "📤", title: "Chiqim", cap: "Mijozga"},
-  loss: {emoji: "🗑️", title: "Списание", cap: "Hisobdan chiqarish"},
-  customerorder: {emoji: "🧾", title: "Zakaz", cap: "Mijoz buyurtmasi"},
+  supply: {emoji: "📥", icon: "in", title: "Kirim", cap: "Postavshikdan"},
+  demand: {emoji: "📤", icon: "out", title: "Chiqim", cap: "Mijozga"},
+  loss: {emoji: "🗑️", icon: "trash", title: "Списание", cap: "Hisobdan chiqarish"},
+  customerorder: {emoji: "🧾", icon: "ord", title: "Zakaz", cap: "Mijoz buyurtmasi"},
 };
-const ICONS = {   // faqat o'zimizning doimiy SVG chizmalari (foydalanuvchi ma'lumoti emas) — xavfsiz
-  doc: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/>',
-  stock: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
-  hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  logo: '<path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v7l9 5 9-5V9"/>',
-  ord: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+// Faqat o'zimizning doimiy SVG chizmalari (foydalanuvchi ma'lumoti emas) — xavfsiz.
+// class="f" — duoton mavzularda yarim shaffof to'ldiriladigan qism (boshqa mavzularda ko'rinmaydi).
+const ICONS = {
+  doc: '<path class="f" d="M7 3h7l5 5v13H7z"/><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/>',
+  stock: '<path class="f" d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  hist: '<circle class="f" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  logo: '<path class="f" d="M3 9l9-5 9 5-9 5z"/><path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v7l9 5 9-5V9"/>',
+  ord: '<path class="f" d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  sun: '<circle class="f" cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path class="f" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
-  count: '<path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13.5l2 2 4-4.5"/>',
+  count: '<path class="f" d="M5.5 5.5h13v15h-13z"/><path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13.5l2 2 4-4.5"/>',
   move: '<path d="M4 9h15M15.5 5.5L19 9l-3.5 3.5"/><path d="M20 15H5M8.5 11.5L5 15l3.5 3.5"/>',
-  vanna: '<path d="M3 10h18l-2 9H5z"/><path d="M6 10V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><path d="M9 14h6"/>',
-  cust: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
+  vanna: '<path class="f" d="M3 10h18l-2 9H5z"/><path d="M3 10h18l-2 9H5z"/><path d="M6 10V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><path d="M9 14h6"/>',
+  cust: '<circle class="f" cx="9" cy="8" r="3.2"/><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
+  palette: '<path class="f" d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.3-1.8-1.3-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.3-1.8-1.3-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  org: '<path class="f" d="M4 21V5l8-2v18z"/><path d="M4 21V5l8-2v18M12 9h8v12M3 21h18M8 8v.01M8 12v.01M8 16v.01M16 13v.01M16 17v.01"/>',
+  store: '<path class="f" d="M3 21V9l9-6 9 6v12z"/><path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/>',
+  card: '<rect class="f" x="2.5" y="5" width="19" height="14" rx="2"/><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/>',
+  clock: '<rect class="f" x="3" y="5" width="18" height="16" rx="2"/><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  user: '<circle class="f" cx="12" cy="8" r="4"/><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+  note: '<path class="f" d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>',
+  in: '<path class="f" d="M4 14h4l1.5 3h5L16 14h4v6H4z"/><path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 14h4l1.5 3h5L16 14h4v6H4z"/>',
+  out: '<path class="f" d="M4 14h4l1.5 3h5L16 14h4v6H4z"/><path d="M12 13V3M8 7l4-4 4 4"/><path d="M4 14h4l1.5 3h5L16 14h4v6H4z"/>',
+  trash: '<path class="f" d="M6 7h12l-1 14H7z"/><path d="M4 7h16M10 7V4h4v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
 };
-function icon(name) {
+function icon(name, cls) {
   const n = document.createElement("span");
-  n.className = "svg";
+  n.className = "svg" + (cls ? " " + cls : "");
   n.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   return n;
 }
-const PASTELS = ["linear-gradient(145deg,#FFD9D2,#FFB4A8)", "linear-gradient(145deg,#D7DEF0,#AEBBDD)", "linear-gradient(145deg,#F3E4C7,#E7CB98)"];
+// Ikonka + matn (emoji o'rniga): sozlamalar, sarlavhalar
+const lbl = (name, text) => el("span", {class: "lbl"}, icon(name, "sm"), text);
+// Rasm yo'q mahsulotlar foni — tanlangan mavzu ranglaridan
+const PASTELS = ["linear-gradient(145deg,color-mix(in srgb,var(--coral) 18%,#fff),color-mix(in srgb,var(--coral) 38%,#fff))",
+  "linear-gradient(145deg,color-mix(in srgb,var(--vio) 14%,#fff),color-mix(in srgb,var(--vio) 30%,#fff))",
+  "linear-gradient(145deg,color-mix(in srgb,var(--navy) 8%,#fff),color-mix(in srgb,var(--navy) 18%,#fff))"];
 /* Mahsulot rasmlari: MoySklad'dagi rasm serverimiz orqali olinadi (token yopiq qoladi).
    Bir vaqtda 4 tadan ko'p so'rov yuborilmaydi, natija sessiya davomida eslab qolinadi. */
 const imgCache = new Map();           // mahsulot ID -> Promise<blob URL | null>
@@ -208,7 +225,9 @@ function render() {
         org && S.role !== "worker" && S.tab === "doc" && !S.od ? el("button", {class: "pill", "aria-label": "Tashkilotni o'zgartirish", onclick: () => {
           S.tab = "doc"; S.od = null; S.cd = null; render();
           const t = document.getElementById("settings"); if (t) t.scrollIntoView({behavior: "smooth", block: "center"});
-        }}, el("span", {}, "🏢"), el("span", {}, org.name)) : null,
+        }}, icon("org", "sm"), el("span", {}, org.name)) : null,
+        el("button", {class: "themebtn", "aria-label": "Mavzu: " + SKINS[document.documentElement.dataset.skin][0] + " (keyingisi)", onclick: nextSkin},
+          icon("palette")),
         el("button", {class: "themebtn", "aria-label": document.documentElement.dataset.theme === "dark" ? "Yorug' mavzu" : "Qorong'i mavzu", onclick: toggleTheme},
           icon(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")))),
     el("main", {class: entering ? "enter" : ""}, main),
@@ -271,11 +290,20 @@ function applyTheme(name) {
   document.documentElement.dataset.theme = name;
   try { localStorage.setItem("theme", name); } catch (_) { /* saqlab bo'lmasa — jim */ }
   if (tgAtLeast("6.9")) { try { tg.CloudStorage.setItem("theme", name); } catch (_) {} }   // telefon va kompyuterda bir xil
-  const color = THEME_BG[name];
+  // sahifa foni tanlangan mavzudan (--cream) — Telegram oynasi ham shu rangda bo'ladi
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--cream").trim() || THEME_BG[name];
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", color);
   if (tg) for (const fn of ["setHeaderColor", "setBackgroundColor", "setBottomBarColor"]) { try { if (tg[fn]) tg[fn](color); } catch (_) {} }
 }
 function toggleTheme() { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); if (typeof render === "function" && S.boot) render(); }
+// 🎨 tugmasi: navbatdagi mavzuga o'tish (keyingi ochilishda yana tasodifiy tanlanadi)
+function nextSkin() {
+  const keys = Object.keys(SKINS), i = keys.indexOf(document.documentElement.dataset.skin);
+  setSkin(keys[(i + 1) % keys.length]);
+  applyTheme(document.documentElement.dataset.theme);
+  toast("🎨 Mavzu: " + SKINS[document.documentElement.dataset.skin][0], true);
+  if (typeof render === "function" && S.boot) render();
+}
 try {
   const saved = localStorage.getItem("theme");
   applyTheme(saved === "dark" || saved === "light" ? saved : (tg && tg.colorScheme === "dark") ? "dark" : "light");
@@ -322,17 +350,17 @@ function docView() {
         applyPaymentDefault(); render();
       }}, m.title))),
     el("div", {class: "card setl", id: "settings"},
-      el("div", {class: "fld"}, el("span", {}, "🏢 Tashkilot"), select(S.boot.organizations, S.orgId, v => { S.orgId = v; S.orgAuto = false; saveDefaults(); }, "Tanlang...")),
+      el("div", {class: "fld"}, el("span", {}, lbl("org", "Tashkilot")), select(S.boot.organizations, S.orgId, v => { S.orgId = v; S.orgAuto = false; saveDefaults(); }, "Tanlang...")),
       S.dir === "customerorder" && S.orgAuto ? el("div", {class: "hint", style: "padding-bottom:8px"}, "✨ Tashkilot kontragentga qarab avtomatik tanlandi") : null,
-      el("div", {class: "fld"}, el("span", {}, "🏬 Ombor"), select(S.boot.stores, S.storeId, v => { S.storeId = v; saveDefaults(); }, "Tanlang...")),
-      p ? el("div", {class: "fld"}, el("span", {}, "💳 Тип оплаты" + (p.required ? " *" : "")),
+      el("div", {class: "fld"}, el("span", {}, lbl("store", "Ombor")), select(S.boot.stores, S.storeId, v => { S.storeId = v; saveDefaults(); }, "Tanlang...")),
+      p ? el("div", {class: "fld"}, el("span", {}, lbl("card", "Тип оплаты" + (p.required ? " *" : ""))),
             select(p.options, S.payId, v => { S.payId = v; }, p.required ? "Tanlang..." : "— yo'q —")) : null,
-      el("div", {class: "fld"}, el("span", {}, "🕒 Sana va soat"),
+      el("div", {class: "fld"}, el("span", {}, lbl("clock", "Sana va soat")),
         el("input", {"data-k": "when", type: "datetime-local", value: S.when || nowLocal(), oninput: e => { S.when = e.target.value; }}))),
     S.dir !== "loss" ? counterpartyCard() : null,
     productsCard(),
     el("div", {class: "card"},
-      el("label", {style: "margin-top:0"}, "📝 Izoh"),
+      el("label", {style: "margin-top:0"}, lbl("note", "Izoh")),
       el("textarea", {"data-k": "comment", placeholder: "Ixtiyoriy", value: S.comment,
         oninput: e => { S.comment = e.target.value; }}),
       S.dir === "customerorder" ? el("label", {class: "sw"},
@@ -360,7 +388,9 @@ function rememberCp(cp) {
     localStorage.setItem("recent_cp", JSON.stringify(l.slice(0, 10)));
   } catch (e) { /* xotira yopiq bo'lsa ham ilova ishlayveradi */ }
 }
-const AV_COLORS = ["#FFD9C2", "#DCD3FF", "#CFF1DD", "#FFF0C9", "#D6EAFF"];
+// Oxirgi mijozlar avatarlari — tanlangan mavzu ranglaridan (matn rangi --navy, kontrast saqlanadi)
+const AV_COLORS = ["color-mix(in srgb,var(--coral) 32%,#fff)", "color-mix(in srgb,var(--vio) 22%,#fff)", "color-mix(in srgb,var(--navy) 12%,#fff)",
+  "color-mix(in srgb,var(--coral) 18%,#fff)", "color-mix(in srgb,var(--vio) 12%,#fff)"];
 function recentStories() {
   const l = recentCps();
   if (!l.length) return null;
@@ -378,7 +408,7 @@ function counterpartyCard() {
   }
   const q = cpQuery.trim();
   const exact = cpResults && cpResults.rows.some(r => r.name.trim().toLowerCase() === q.toLowerCase());
-  return el("div", {class: "card"}, el("h3", {}, "👤 Kontragent"),
+  return el("div", {class: "card"}, el("h3", {}, lbl("user", "Kontragent")),
     el("input", {"data-k": "cp", type: "search", placeholder: "Nomi bo'yicha qidiring...", value: cpQuery,
       oninput: e => { cpQuery = e.target.value; cpSearch(cpQuery); }}),
     !q ? recentStories() : null,

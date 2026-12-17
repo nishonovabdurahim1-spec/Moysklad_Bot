@@ -483,7 +483,7 @@ function histRow(r) {
   const msId = own ? r.ms_id : r.id;
   return el("div", {class: "row", style: "cursor:pointer;flex-wrap:wrap",
     onclick: () => { if (NAK_TYPES.includes(r.type) && msId) openDoc(r.type, msId); }},
-    el("div", {class: "ico t-" + r.type}, meta.emoji),
+    el("div", {class: "ico t-" + r.type}, meta.icon ? icon(meta.icon) : meta.emoji),
     el("div", {class: "grow"},
       el("div", {class: "name"}, `${meta.title} · № ${r.name}`,
         NAK_TYPES.includes(r.type) && msId ? el("span", {class: "tag"}, "🧾") : null),
