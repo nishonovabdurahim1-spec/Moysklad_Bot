@@ -22,6 +22,7 @@ from aiohttp import web
 import backup
 import balance
 import debt_report
+import salesdoc_daily
 import salesdoc_sync
 import stock_alert
 import user_reader
@@ -92,6 +93,7 @@ async def main():
     stock_task = None
     reader_task = None
     salesdoc_task = None
+    sd_daily_task = None
     try:
         await setup_menu_button(bot)
         try:
@@ -109,6 +111,7 @@ async def main():
         backup_task = asyncio.create_task(backup.daily_loop(bot))      # har kuni BACKUP_AT da baza zaxirasi adminlarga
         reader_task = asyncio.create_task(user_reader.run(bot))        # guruhni shaxsiy profil orqali o'qish (TG_* berilgan bo'lsa)
         salesdoc_task = asyncio.create_task(salesdoc_sync.loop(bot))   # Sales Doctor'ga qoldiq (faqat SALESDOC_MODE=auto)
+        sd_daily_task = asyncio.create_task(salesdoc_daily.loop(bot))  # SalesDoc savdosi -> kunlik otgruzka (SALESDOC_DAILY_MODE)
         await dp.start_polling(bot)
     finally:
         if balance_task:
@@ -123,6 +126,8 @@ async def main():
             reader_task.cancel()
         if salesdoc_task:
             salesdoc_task.cancel()
+        if sd_daily_task:
+            sd_daily_task.cancel()
         await runner.cleanup()
         await close_session()
 

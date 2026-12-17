@@ -225,6 +225,17 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS salesdoc_done (     -- SalesDoc buyurtmasi MoySklad otgruzkasiga yozildi (ikki marta emas)
+                sd_id      TEXT PRIMARY KEY,
+                day        TEXT,
+                status     TEXT,                           -- pending | done
+                doc_name   TEXT,
+                created_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS order_groups (      -- buyurtmalari o'qiladigan Telegram guruhlari (/guruh_tanlash)
                 chat_id    INTEGER PRIMARY KEY,
                 title      TEXT,
@@ -676,3 +687,39 @@ def excel_open(limit: int = 200) -> list[dict]:
     with _conn() as conn:
         rows = conn.execute("SELECT * FROM excel_orders WHERE status != 'done' ORDER BY created_at, number LIMIT ?", (limit,)).fetchall()
     return [{**dict(r), "payload": json.loads(r["payload"] or "{}")} for r in rows]
+
+
+# ----------------------------------------------------------------------
+# SalesDoc kunlik otgruzkasi: qaysi buyurtmalar allaqachon yozilgan
+# ----------------------------------------------------------------------
+def salesdoc_done_ids(ids: list[str]) -> set[str]:
+    """Berilganlardan bazada bor (pending yoki done) buyurtmalar."""
+    out: set[str] = set()
+    with _conn() as conn:
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            q = ",".join("?" * len(part))
+            out |= {r[0] for r in conn.execute(f"SELECT sd_id FROM salesdoc_done WHERE sd_id IN ({q})", part)}
+    return out
+
+
+def salesdoc_claim(ids: list[str], day: str) -> list[str]:
+    """Buyurtmalarni «pending» qilib band qiladi; faqat hali hech kim band qilmaganlarini qaytaradi."""
+    now, got = int(time.time()), []
+    with _conn() as conn:
+        for sid in ids:
+            cur = conn.execute("INSERT OR IGNORE INTO salesdoc_done (sd_id, day, status, created_at) VALUES (?, ?, 'pending', ?)",
+                               (sid, day, now))
+            if cur.rowcount:
+                got.append(sid)
+    return got
+
+
+def salesdoc_finish(ids: list[str], doc_name: str) -> None:
+    with _conn() as conn:
+        conn.executemany("UPDATE salesdoc_done SET status = 'done', doc_name = ? WHERE sd_id = ?", [(doc_name, i) for i in ids])
+
+
+def salesdoc_release(ids: list[str]) -> None:
+    with _conn() as conn:
+        conn.executemany("DELETE FROM salesdoc_done WHERE sd_id = ? AND status = 'pending'", [(i,) for i in ids])

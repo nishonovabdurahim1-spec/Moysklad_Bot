@@ -11,6 +11,7 @@ Parol hech qayerga yozilmaydi va logga chiqmaydi.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 import aiohttp
@@ -53,11 +54,13 @@ async def _post(body: dict) -> dict:
     """Bitta so'rov. Javob {"status": true, "result": ...} bo'lmasa SalesDocError."""
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as s:
         async with s.post(endpoint(), json=body) as r:
+            raw = await r.text()
             try:
-                data = await r.json(content_type=None)
-            except Exception:
+                data = json.loads(raw)
+            except ValueError:
                 data = None
             if r.status >= 400 or not isinstance(data, dict):
+                logger.warning("SalesDoc %s: HTTP %s, javob: %s", body.get("method"), r.status, raw[:200].replace("\n", " "))
                 msg = ""
                 if isinstance(data, dict):
                     msg = str(data.get("error") or data.get("message") or data.get("result") or "")
@@ -163,3 +166,23 @@ async def set_stock(warehouse_sd_id: str, products: list[dict]) -> int:
         if i + SET_BATCH < len(products):
             await asyncio.sleep(SET_PAUSE)
     return sent
+
+
+async def get_orders(date_from: str, date_to: str, statuses: list[int]) -> list[dict]:
+    """Buyurtmalar (getOrder): buyurtma sanasi [date_from, date_to] (YYYY-MM-DD), berilgan holatlar, hamma agentlar.
+    Sahifalar birlashtiriladi."""
+    out: list[dict] = []
+    page = 1
+    while True:
+        data = await call("getOrder", params={"limit": 200, "page": page, "filter": {
+            "agent": "all", "include": "all", "status": list(statuses),
+            "period": {"date": {"from": date_from, "to": date_to}}}})
+        rows = (data.get("result") or {}).get("order") or []
+        out += rows
+        pg = data.get("pagination") or {}
+        total = int(pg.get("total") or 0)
+        limit = int(pg.get("limit") or 200)
+        if not rows or not total or page * limit >= total or page >= 100:
+            break
+        page += 1
+    return out

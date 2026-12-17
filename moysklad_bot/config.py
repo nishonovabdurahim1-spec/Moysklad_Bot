@@ -3,6 +3,7 @@ config.py — barcha sozlamalarni .env faylidan yuklaydi.
 Maxfiy kalitlar hech qachon kodda yozilmaydi.
 """
 import os
+import re
 
 from dotenv import load_dotenv
 
@@ -231,6 +232,26 @@ SALESDOC_QTY = os.getenv("SALESDOC_QTY", "available").strip().lower()      # ava
 SALESDOC_STORES = os.getenv("SALESDOC_STORES", "").strip()
 # Bir ombordagi moslangan tovarlarning shuncha ulushi birdan 0 ga tushsa — yozilmaydi (xato o'qishdan himoya)
 SALESDOC_MAX_ZERO = float(os.getenv("SALESDOC_MAX_ZERO", "0.3") or 0.3)
+
+# --- Sales Doctor savdosi -> MoySklad kunlik otgruzkasi (salesdoc_daily.py, /salesdoc_kun) ---
+# Kun oxirida SalesDoc'da jo'natilgan buyurtmalar tovarlari bitta otgruzka (nakladnoy) bo'lib «Sales» kontragentiga yoziladi,
+# MoySklad qoldig'i kamayadi. Har buyurtma faqat bir marta hisoblanadi (bazada belgilanadi).
+# off = o'chiq (standart); preview = SALESDOC_DAILY_AT da adminlarga faqat ko'rinishini yuboradi, hech narsa yozmaydi;
+# on = SALESDOC_DAILY_AT da otgruzka yaratadi. /salesdoc_kun har doim faqat ko'rsatadi.
+SALESDOC_DAILY_MODE = os.getenv("SALESDOC_DAILY_MODE", "off").strip().lower()
+SALESDOC_DAILY_AT = os.getenv("SALESDOC_DAILY_AT", "23:30").strip()               # Toshkent vaqti
+SALESDOC_DAILY_AGENT = os.getenv("SALESDOC_DAILY_AGENT", "").strip()             # MoySklad kontragenti (to'liq nomi)
+SALESDOC_DAILY_STORE = os.getenv("SALESDOC_DAILY_STORE", "").strip()             # MoySklad ombori (nomi yoki uning qismi)
+SALESDOC_DAILY_ORG = os.getenv("SALESDOC_DAILY_ORG", "").strip()                 # MoySklad tashkiloti (nomi yoki qismi)
+# Tovar firmaga qarab boshqa tashkilotdan chiqsa: «tovar nomidagi so'z=tashkilot nomidagi so'z;...» (bo'sh = hammasi bitta)
+SALESDOC_DAILY_ORGS = os.getenv("SALESDOC_DAILY_ORGS", "").strip()
+SALESDOC_DAILY_STATE = os.getenv("SALESDOC_DAILY_STATE", "").strip()             # otgruzka holati (bo'sh = holatsiz)
+# Qaysi SalesDoc holatlari «chiqib ketgan» hisoblanadi: 1 Yangi, 2 Jo'natilgan, 3 Yetkazilgan, 4 Yopilgan, 5 Bekor
+SALESDOC_DAILY_STATUSES = [int(x) for x in re.findall(r"\d+", os.getenv("SALESDOC_DAILY_STATUSES", "2,3,4"))
+                           if 1 <= int(x) <= 4] or [2, 3, 4]
+SALESDOC_DAILY_DAYS = int(os.getenv("SALESDOC_DAILY_DAYS", "7") or 7)            # necha kun orqaga qaraladi
+# Shu sanadan (YYYY-MM-DD) oldingi buyurtmalar hech qachon olinmaydi. Bo'sh: birinchi yozilgan kundan boshlanadi.
+SALESDOC_DAILY_FROM = os.getenv("SALESDOC_DAILY_FROM", "").strip()
 
 # Zanjir (masalan «Теген») Excel zakazlari: fayl yuborilsa zakaz ochiladi va avtomatik otgruzka qilinadi.
 # CHAIN_AUTO_SHIP=0 — faqat zakaz (zakaz pokupatelya) ochiladi, otgruzka qo'lda.
