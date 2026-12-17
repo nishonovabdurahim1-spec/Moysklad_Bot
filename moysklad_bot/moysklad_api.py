@@ -192,6 +192,25 @@ async def _request(method: str, path: str, *, params: dict | None = None,
 # ----------------------------------------------------------------------
 # META yordamchisi — MoySklad'da obyektlar bir-biriga "meta" orqali bog'lanadi
 # ----------------------------------------------------------------------
+# Ro'yxatni sahifalab o'qish: har sahifa o'qilgach darrov qaytariladi, butun ro'yxat xotirada yig'ilmaydi.
+# 1000 talik sahifa (bir necha MB JSON) Render'ning 512 MB xotirasida bir necha marta OOM'ga olib kelgan.
+PAGE_SIZE = 200
+
+
+async def iter_rows(path: str, params: dict | None = None, page_size: int | None = None):
+    """GET ro'yxatni sahifama-sahifa beradi (async generator): `async for page in iter_rows(...)`.
+    Chaqiruvchi har sahifani kerakli kichik maydonlarga qisqartirib oladi, xom qatorlar saqlanmaydi."""
+    size = page_size or PAGE_SIZE
+    off = 0
+    while True:
+        rows = (await _request("GET", path, params={**(params or {}), "limit": size, "offset": off})).get("rows") or []
+        if rows:
+            yield rows
+        if len(rows) < size:
+            return
+        off += size
+
+
 def make_meta(entity_type: str, obj_id: str) -> dict:
     """Berilgan obyekt uchun MoySklad 'meta' havolasini quradi."""
     return {

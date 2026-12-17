@@ -40,16 +40,11 @@ async def _state_href() -> str:
 
 
 async def _list_state_demands(state_href: str) -> list[dict]:
-    rows, off = [], 0
-    while True:
-        data = await api._request("GET", "/entity/demand", params={"filter": f"state={state_href};applicable=true",
-                                                                     "order": "moment,asc", "limit": 1000, "offset": off})
-        part = data.get("rows", []) or []
-        rows += part
-        if len(part) < 1000:
-            break
-        off += 1000
-    return rows
+    """Holatdagi nakladnoylar, har biri darrov qisqa ko'rinishga (_row) o'tkaziladi va faqat qarzi borlari qoladi."""
+    out = []
+    async for page in api.iter_rows("/entity/demand", {"filter": f"state={state_href};applicable=true", "order": "moment,asc"}):
+        out += [x for x in map(_row, page) if x["due"] > 0 and x["org"]]
+    return out
 
 
 def _row(r: dict) -> dict:
@@ -62,8 +57,7 @@ def _row(r: dict) -> dict:
 
 async def unpaid() -> list[dict]:
     """«Точка» holatidagi, o'tkazilgan, qarzi qolgan otgruzkalar (eskisidan)."""
-    rows = await _list_state_demands(await _state_href())
-    return [x for x in map(_row, rows) if x["due"] > 0 and x["org"]]
+    return await _list_state_demands(await _state_href())
 
 
 async def agent_names(dems: list[dict]) -> dict[str, str]:

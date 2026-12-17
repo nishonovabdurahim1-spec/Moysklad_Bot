@@ -42,22 +42,14 @@ def demand_day(moment: str | None) -> date | None:
 async def unpaid_demands(agent_id: str) -> list[dict]:
     """Kontragentning to'lanmagan (yoki qisman to'langan) o'tkazilgan otgruzkalari, eskisidan yangisiga."""
     href = api.make_meta("counterparty", agent_id)["meta"]["href"]
-    rows, off = [], 0
-    while True:
-        data = await api._request("GET", "/entity/demand", params={"filter": f"agent={href};applicable=true",
-                                                                     "order": "moment,asc", "limit": 1000, "offset": off})
-        part = data.get("rows", [])
-        rows += part
-        if len(part) < 1000:
-            break
-        off += 1000
     out = []
-    for r in rows:
-        due = int(r.get("sum") or 0) - int(r.get("payedSum") or 0)
-        if due > 0:
-            day = demand_day(r.get("moment"))
-            out.append({"id": r.get("id") or r["meta"]["href"].rsplit("/", 1)[-1], "name": r.get("name", "?"), "day": day,
-                        "sum": int(r.get("sum") or 0), "due": due})
+    async for page in api.iter_rows("/entity/demand", {"filter": f"agent={href};applicable=true", "order": "moment,asc"}):
+        for r in page:
+            due = int(r.get("sum") or 0) - int(r.get("payedSum") or 0)
+            if due > 0:
+                day = demand_day(r.get("moment"))
+                out.append({"id": r.get("id") or r["meta"]["href"].rsplit("/", 1)[-1], "name": r.get("name", "?"), "day": day,
+                            "sum": int(r.get("sum") or 0), "due": due})
     return out
 
 

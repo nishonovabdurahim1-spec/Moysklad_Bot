@@ -30,25 +30,20 @@ async def overdue(days: int | None = None) -> dict:
     days = config.DEBT_OVERDUE_DAYS if days is None else days
     t = debts.today()
     flt = f"applicable=true;moment>={_msk(t - timedelta(days=config.DEBT_LOOKBACK_DAYS))};moment<{_msk(t - timedelta(days=days))}"
-    rows, off = [], 0
-    while True:
-        part = (await api._request("GET", "/entity/demand", params={"filter": flt, "order": "moment,asc", "limit": 1000, "offset": off})).get("rows", [])
-        rows += part
-        if len(part) < 1000:
-            break
-        off += 1000
     by: dict[str, dict] = {}
-    for r in rows:
-        due = int(r.get("sum") or 0) - int(r.get("payedSum") or 0)
-        href = ((r.get("agent") or {}).get("meta") or {}).get("href")
-        if due <= 0 or not href:
-            continue
-        a = by.setdefault(href, {"id": href.rsplit("/", 1)[-1], "href": href, "due": 0, "n": 0, "oldest": None})
-        a["due"] += due
-        a["n"] += 1
-        day = debts.demand_day(r.get("moment"))
-        if day and (a["oldest"] is None or day < a["oldest"]):
-            a["oldest"] = day
+    # Sahifama-sahifa: 2 yillik nakladnoylar xotirada yig'ilmaydi, faqat kontragent bo'yicha yig'indi qoladi
+    async for page in api.iter_rows("/entity/demand", {"filter": flt, "order": "moment,asc"}):
+        for r in page:
+            due = int(r.get("sum") or 0) - int(r.get("payedSum") or 0)
+            href = ((r.get("agent") or {}).get("meta") or {}).get("href")
+            if due <= 0 or not href:
+                continue
+            a = by.setdefault(href, {"id": href.rsplit("/", 1)[-1], "href": href, "due": 0, "n": 0, "oldest": None})
+            a["due"] += due
+            a["n"] += 1
+            day = debts.demand_day(r.get("moment"))
+            if day and (a["oldest"] is None or day < a["oldest"]):
+                a["oldest"] = day
     agents = sorted(by.values(), key=lambda a: -a["due"])
     sem = asyncio.Semaphore(4)
 
