@@ -305,3 +305,37 @@ async def cmd_webhook_off(message: Message):
         await message.answer(f"❌ {html.escape(str(e))}")
         return
     await message.answer(f"🔌 O'chirildi: {len(rows)} ta webhook. Avto-otgruzka to'xtadi.")
+
+
+# ----------------------------------------------------------------------
+# Manzil o'zgarganda webhook'ni avtomatik ko'chirish
+# ----------------------------------------------------------------------
+async def sync_webhooks() -> str:
+    """Bot manzili (WEBAPP_URL) o'zgargan bo'lsa, MoySklad webhook'larini yangi manzilga ko'chiradi.
+
+    Faqat bizning maxfiy so'zimiz (WEBHOOK_SECRET) yozilgan webhook'larga tegadi va faqat ular avval
+    yoqilgan bo'lsa ishlaydi (/webhook_off qilingan bo'lsa, hech narsa yoqilmaydi). Masalan, server
+    ko'chganda yoki Cloudflare tunneli yangi manzil berganda eski manzildagi webhook'lar o'rniga yangisi qo'yiladi.
+    Qaytaradi: nima qilinganini qisqa matn (log uchun).
+    """
+    if not config.WEBAPP_URL or not config.WEBHOOK_SECRET:
+        return "o'tkazib yuborildi (WEBAPP_URL yoki WEBHOOK_SECRET yo'q)"
+    marker = f"/ms-webhook?secret={config.WEBHOOK_SECRET}"
+    rows = await api.list_webhooks()
+    mine = [r for r in rows if marker in (r.get("url") or "")]
+    if not mine:
+        return "o'tkazib yuborildi (webhook yoqilmagan)"
+    url = _webhook_url()
+    stale = [r for r in mine if r.get("url") != url]
+    if not stale:
+        return "manzil o'zgarmagan"
+    created = 0
+    for action in ("UPDATE", "CREATE"):
+        if any(r.get("url") == url and r.get("action") == action
+               and r.get("entityType") == "customerorder" for r in mine):
+            continue
+        await api.create_webhook(url, action, "customerorder")
+        created += 1
+    for r in stale:
+        await api.delete_webhook(r["meta"]["href"].rsplit("/", 1)[-1])
+    return f"yangi manzilga ko'chirildi: {created} ta yaratildi, {len(stale)} ta eskisi o'chirildi"

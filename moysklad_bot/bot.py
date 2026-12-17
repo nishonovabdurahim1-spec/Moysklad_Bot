@@ -94,6 +94,11 @@ async def main():
     salesdoc_task = None
     try:
         await setup_menu_button(bot)
+        try:
+            from handlers.ship_cb import sync_webhooks
+            logger.info("MoySklad webhook: %s", await sync_webhooks())   # server/manzil o'zgargan bo'lsa
+        except Exception:
+            logger.exception("MoySklad webhook'ini yangi manzilga ko'chirib bo'lmadi (/webhook_on bilan qo'lda yoqing)")
         logger.info("Bot ishga tushdi ✅  Adminlar: %s, ishchilar: %s", config.ADMIN_IDS, config.WORKER_IDS)
         # 5) Polling (eski yangilanishlarni o'tkazib yuborib)
         await bot.delete_webhook(drop_pending_updates=True)
