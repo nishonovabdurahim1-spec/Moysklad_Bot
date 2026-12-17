@@ -52,7 +52,7 @@ function custView() {
       !rows.length ? el("div", {class: "empty"}, q ? "Mijoz topilmadi" : "Bu davrda buyurtma yo'q") :
       [el("div", {class: "list"}, rows.map(custRow)),
        H.data.truncated ? el("div", {class: "hint", style: "margin-top:10px"}, "ℹ️ Buyurtmalar juda ko'p — hisob oxirgi 20 000 tasi bo'yicha.") : null,
-       el("button", {class: "more", disabled: H.loading, onclick: () => loadCust(true)}, H.loading ? "Yangilanmoqda..." : "↻ Yangilash")])
+       el("button", {class: "more", disabled: H.loading, onclick: () => loadCust(true)}, H.loading ? "Yangilanmoqda..." : "🔄 Yangilash")])
   ];
 }
 

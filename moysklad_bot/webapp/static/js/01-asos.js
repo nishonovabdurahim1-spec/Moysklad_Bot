@@ -34,7 +34,12 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   count: '<path class="f" d="M5.5 5.5h13v15h-13z"/><path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13.5l2 2 4-4.5"/>',
   move: '<path d="M4 9h15M15.5 5.5L19 9l-3.5 3.5"/><path d="M20 15H5M8.5 11.5L5 15l3.5 3.5"/>',
-  vanna: '<path class="f" d="M3 10h18l-2 9H5z"/><path d="M3 10h18l-2 9H5z"/><path d="M6 10V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><path d="M9 14h6"/>',
+  // muzqaymoq vannasi: qopqoqli idish va ustida shar — «Vanna» bo'limi
+  vanna: '<path class="f" d="M5 11h14l-1.6 9H6.6z"/><path d="M5 11h14l-1.6 9H6.6z"/><path d="M3.5 11h17"/><path d="M7.5 11a4.5 4.5 0 0 1 9 0"/><path d="M9 15.5h6"/>',
+  // yuk mashinasi — «Viloyat» (viloyatga jo'natish)
+  truck: '<path class="f" d="M2 6h11v10H2z"/><path d="M2 6h11v10H2z"/><path d="M13 9.5h4l3.5 3.5v3H13z"/><circle cx="6" cy="17.5" r="1.9"/><circle cx="17" cy="17.5" r="1.9"/>',
+  // aylana strelkalar — «Abarot» (kunlik aylanma)
+  turn: '<path d="M20 12a8 8 0 0 1-14.2 5"/><path d="M4 12a8 8 0 0 1 14.2-5"/><path d="M18.5 3v4.2h-4.2M5.5 21v-4.2h4.2"/>',
   cust: '<circle class="f" cx="9" cy="8" r="3.2"/><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
   palette: '<path class="f" d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.3-1.8-1.3-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.3-1.8-1.3-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   org: '<path class="f" d="M4 21V5l8-2v18z"/><path d="M4 21V5l8-2v18M12 9h8v12M3 21h18M8 8v.01M8 12v.01M8 16v.01M16 13v.01M16 17v.01"/>',
@@ -226,15 +231,16 @@ function render() {
           S.tab = "doc"; S.od = null; S.cd = null; render();
           const t = document.getElementById("settings"); if (t) t.scrollIntoView({behavior: "smooth", block: "center"});
         }}, icon("org", "sm"), el("span", {}, org.name)) : null,
-        el("button", {class: "themebtn", "aria-label": "Mavzu: " + SKINS[document.documentElement.dataset.skin][0] + " (keyingisi)", onclick: nextSkin},
-          icon("palette")),
-        el("button", {class: "themebtn", "aria-label": document.documentElement.dataset.theme === "dark" ? "Yorug' mavzu" : "Qorong'i mavzu", onclick: toggleTheme},
-          icon(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")))),
+        // ikonka ostida yozuv: ishchilar nima qilishini o'qib biladi. Tun/Kun — bosilganda nima bo'lishini ko'rsatadi
+        el("button", {class: "themebtn", "aria-label": "Rang: " + SKINS[document.documentElement.dataset.skin][0] + " (keyingisi)", onclick: nextSkin},
+          icon("palette"), el("span", {}, "Rang")),
+        el("button", {class: "themebtn themetog", "aria-label": document.documentElement.dataset.theme === "dark" ? "Yorug' (kunduzgi) ko'rinish" : "Qorong'i (tungi) ko'rinish", onclick: toggleTheme},
+          icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon"), el("span", {}, document.documentElement.dataset.theme === "dark" ? "Kun" : "Tun")))),
     el("main", {class: entering ? "enter" : ""}, main),
     showBar ? (actions ? actionBar(actions) : submitBar()) : null,
-    el("nav", {class: "nav"},
-      ...(S.role === "worker" ? [tab("doc", "doc", "Viloyat"), tab("ord", "ord", "Otgruzka"), tab("vn", "vanna", "Vanna")] :
-        S.role === "sklad" ? [tab("stock", "stock", "Sanash"), tab("ab", "ord", "Abarot")] :
+    el("nav", {class: "nav" + (S.role === "worker" || S.role === "sklad" ? " few" : "")},     // 2-3 bo'lim: kattaroq ikonka va yozuv
+      ...(S.role === "worker" ? [tab("doc", "truck", "Viloyat"), tab("ord", "out", "Otgruzka"), tab("vn", "vanna", "Vanna")] :
+        S.role === "sklad" ? [tab("stock", "count", "Sanash"), tab("ab", "turn", "Abarot")] :
         [tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
          tab("stock", "stock", "Qoldiq"), tab("vn", "vanna", "Vanna"), tab("hist", "hist", "Tarix")]))
   ].filter(Boolean));
@@ -301,7 +307,7 @@ function nextSkin() {
   const keys = Object.keys(SKINS), i = keys.indexOf(document.documentElement.dataset.skin);
   setSkin(keys[(i + 1) % keys.length]);
   applyTheme(document.documentElement.dataset.theme);
-  toast("🎨 Mavzu: " + SKINS[document.documentElement.dataset.skin][0], true);
+  toast("🎨 Rang: " + SKINS[document.documentElement.dataset.skin][0], true);
   if (typeof render === "function" && S.boot) render();
 }
 try {

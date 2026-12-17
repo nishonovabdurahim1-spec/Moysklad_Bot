@@ -30,7 +30,7 @@ function demSummary(D) {
   if (!D.rows || !D.rows.length || !(D.q.trim() || D.from || D.to)) return null;
   const sum = D.rows.reduce((s, r) => s + (r.sum || 0), 0);
   return el("div", {class: "card", style: "background:var(--navy);color:var(--on-navy)"},
-    el("div", {style: "font-weight:800"}, `📦 ${D.rows.length} ta otgruzka · ${fmt(sum)} so'm`),
+    el("div", {style: "font-weight:800"}, `📤 ${D.rows.length} ta otgruzka · ${fmt(sum)} so'm`),
     el("div", {class: "hint", style: "color:inherit;opacity:.8;margin-top:4px"}, "Eng oxirgisi: " + fmtMoment(D.rows[0].moment)));
 }
 // Otgruzkalar kun bo'yicha guruhlanadi: «26.11.2026 · 3 ta · 4 500 000»
@@ -123,17 +123,17 @@ function abarotView() {
   if ((A.data === null || A.stale) && !A.loading) setTimeout(() => loadAbarot(A.data !== null), 0);
   const dd = A.data;
   const bar = el("div", {class: "card"},
-    el("div", {style: "display:flex;gap:8px;align-items:center"},
-      el("button", {class: "more", style: "margin:0;width:auto;padding:10px 14px", "aria-label": "Oldingi kun", onclick: () => abShift(-1)}, "‹"),
-      el("input", {"data-k": "abdate", type: "date", value: A.date, style: "flex:1", onchange: e => { A.date = e.target.value; A.data = null; A.open = null; loadAbarot(); }}),
-      el("button", {class: "more", style: "margin:0;width:auto;padding:10px 14px", "aria-label": "Keyingi kun", onclick: () => abShift(1)}, "›")),
+    el("input", {"data-k": "abdate", type: "date", value: A.date, style: "width:100%;box-sizing:border-box", "aria-label": "Kun", onchange: e => { A.date = e.target.value; A.data = null; A.open = null; loadAbarot(); }}),
+    el("div", {style: "display:flex;gap:8px;margin-top:8px"},          // strelka yolg'iz emas — yozuvi bilan
+      el("button", {class: "more", style: "margin:0;flex:1;padding:11px 8px", onclick: () => abShift(-1)}, "‹ Oldingi kun"),
+      el("button", {class: "more", style: "margin:0;flex:1;padding:11px 8px", onclick: () => abShift(1)}, "Keyingi kun ›")),
     el("div", {class: "hint", style: "margin-top:8px"}, "Kun: oldingi kun 19:00 dan shu kun 19:00 gacha tushgan zakazlar"),
     el("div", {class: "seg two", style: "margin-top:10px"},
       [["p", "Mahsulot bo'yicha"], ["b", "Filial bo'yicha"]].map(([k, t]) =>
         el("button", {class: A.view === k ? "on" : "", onclick: () => { A.view = k; A.open = null; render(); }}, t))));
   if (!dd) return [bar, el("div", {class: "card"}, A.err ? el("div", {class: "err"}, "⚠️ " + A.err, el("button", {class: "more", onclick: () => loadAbarot()}, "Qayta urinish")) : spinner())];
   const head = el("div", {class: "card", style: "background:var(--navy);color:var(--on-navy)"},
-    el("div", {style: "font-weight:800"}, `🥬 ${dd.products.length} xil mahsulot · ${dd.branches.length} filial · ${dd.orders} zakaz`),
+    el("div", {style: "font-weight:800"}, `🔄 ${dd.products.length} xil mahsulot · ${dd.branches.length} filial · ${dd.orders} zakaz`),
     el("div", {class: "hint", style: "color:inherit;opacity:.8;margin-top:4px"}, `Guruh: «${dd.group}»`));
   if (!dd.orders) return [bar, head, el("div", {class: "card"}, el("div", {class: "empty"}, "Bu kunga «" + dd.group + "» zakazlari yo'q"))];
   if (A.view === "b") {
@@ -143,7 +143,7 @@ function abarotView() {
       return el("div", {class: "row", style: "flex-wrap:wrap;cursor:pointer", onclick: () => { A.open = open ? null : key; render(); }},
         el("div", {class: "grow"}, el("div", {class: "name"}, b.agent),
           el("div", {class: "sub"}, `${b.kinds} xil mahsulot · ${b.orders.length} zakaz`)),
-        el("div", {class: "end"}, open ? "▴" : "▾"),
+        el("div", {class: "end", style: "font-size:13px;white-space:nowrap"}, open ? "▴ Yopish" : "▾ Ochish"),
         open ? el("div", {style: "flex-basis:100%"},
           items.map(x => el("div", {class: "dl2"}, el("span", {}, x.p.name), el("b", {}, qtyStr(x.q, x.p.uom)))),
           abOrderChips(b.orders)) : null);

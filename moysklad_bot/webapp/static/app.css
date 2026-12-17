@@ -259,7 +259,7 @@ textarea{resize:none;min-height:70px}
   -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
   box-shadow:0 16px 36px color-mix(in srgb,var(--navy) 22%,transparent),0 2px 8px color-mix(in srgb,var(--navy) 10%,transparent)}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 4px 8px;border:0;border-radius:calc(24px*var(--rk));
-  background:none;color:var(--hint);font-size:11px;font-weight:800;transition:background .2s,color .2s}
+  background:none;color:var(--hint);font-size:12px;font-weight:800;transition:background .2s,color .2s}
 .tab.on{background:linear-gradient(160deg,var(--coral-hi),var(--coral));color:var(--on-coral);box-shadow:var(--glow)}
 .tab.on .svg{animation:pop .4s ease}
 @keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
@@ -300,8 +300,15 @@ textarea{resize:none;min-height:70px}
 .ico.t-customerorder{background:color-mix(in srgb,var(--vio) 18%,transparent)}
 .ico.t-cust{background:linear-gradient(145deg,var(--vio),var(--vio-lo));color:var(--on-vio);font-weight:800}
 .hr{display:flex;align-items:center;gap:8px;min-width:0}
-.themebtn{flex:none;width:38px;height:38px;border:0;border-radius:50%;background:var(--bg);box-shadow:var(--shadow);display:grid;place-items:center;color:var(--hint)}
+.themebtn{flex:none;min-width:48px;height:48px;padding:4px 6px 3px;border:0;border-radius:calc(16px*var(--rk));background:var(--bg);box-shadow:var(--shadow);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--text)}
+.themebtn .svg{color:var(--vio)}
+html[data-theme="dark"] .themebtn .svg{color:var(--coral)}
 .themebtn .svg svg{width:20px;height:20px}
+.themebtn span:not(.svg){font-size:10.5px;font-weight:800;line-height:1.1}
+/* ishchi va skladchi: 2-3 bo'lim — ikonka va yozuv kattaroq, telefonda oson bosiladi */
+.nav.few .tab{padding:10px 4px 9px;gap:4px;font-size:13.5px}
+.nav.few .tab .svg svg{width:28px;height:28px}
 .tab{position:relative}
 .nb{position:absolute;top:2px;right:calc(50% - 25px);min-width:18px;height:18px;padding:0 5px;border-radius:calc(9px*var(--rk));background:var(--vio);color:var(--on-vio);
   font-size:11px;font-style:normal;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}

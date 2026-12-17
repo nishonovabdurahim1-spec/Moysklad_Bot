@@ -37,7 +37,7 @@ function vannaView() {
       el("div", {class: "stat"}, el("b", {}, String(V.data.total)), el("span", {}, "vanna kafelarda")),
       el("div", {class: "stat"}, el("b", {}, String(V.data.rows.length)), el("span", {}, "kafe"))) : null,
     el("div", {class: "card"},
-      el("h3", {}, "🧊 Kafelardagi vannalar"),
+      el("h3", {}, "🍨 Kafelardagi vannalar"),
       V.data && V.data.rows.length > 5 ? el("input", {"data-k": "vnq", type: "search", placeholder: "Kafe nomi bo'yicha qidiring...", value: V.q,
         style: "margin-bottom:8px", oninput: e => { V.q = e.target.value; render(); }}) : null,
       V.data === null ? (V.err ? el("div", {class: "err"}, "⚠️ " + V.err, el("button", {class: "more", onclick: () => loadVanna(true)}, "Qayta urinish"))
@@ -45,7 +45,7 @@ function vannaView() {
       [V.data.error ? el("div", {class: "hint", style: "margin-bottom:8px"}, "⚠️ Otgruzkalar o'qilmadi, son eskirgan bo'lishi mumkin: " + V.data.error) : null,
        !rows.length ? el("div", {class: "empty"}, q ? "Kafe topilmadi" : "Hali kafe yo'q. «➕ Kafe qo'shish» ni bosing: nomi va hozir nechta vanna borligi.") :
          el("div", {class: "list"}, rows.slice().sort((a, b) => b.current - a.current).map(vnRow)),
-       el("button", {class: "more", disabled: V.loading, onclick: () => loadVanna(true)}, V.loading ? "Yangilanmoqda..." : "↻ Yangilash")]),
+       el("button", {class: "more", disabled: V.loading, onclick: () => loadVanna(true)}, V.loading ? "Yangilanmoqda..." : "🔄 Yangilash")]),
     vnAdmin() && V.data ? vnConfCard() : null,
   ];
 }
@@ -53,7 +53,7 @@ function vannaView() {
 function vnRow(r) {
   const sub = [r.given ? "+" + r.given + " berildi" : "", r.returned ? "−" + r.returned + " qaytdi" : ""].filter(Boolean).join(" · ");
   return el("div", {class: "row", onclick: () => vnOpen(r.id)},
-    el("div", {class: "ico t-cust"}, "🧊"),
+    el("div", {class: "ico t-cust"}, "☕"),
     el("div", {class: "grow"}, el("div", {class: "name"}, r.label),
       el("div", {class: "sub"}, sub || ("boshlang'ich: " + r.base + " ta"))),
     el("div", {class: "end col"}, el("span", {class: "cnt", style: r.current < 0 ? "color:var(--danger)" : ""}, r.current + " ta")));
@@ -131,7 +131,7 @@ function vnCafeView() {
   const kv = (k, v) => el("div", {class: "kv"}, el("span", {}, k), el("b", {}, v));
   return [
     el("div", {class: "card"},
-      el("h3", {}, "🧊 " + d.cafe.label),
+      el("h3", {}, "☕ " + d.cafe.label),
       d.cafe.agent_name !== d.cafe.label ? el("div", {class: "hint"}, "MoySklad: " + d.cafe.agent_name) : null,
       el("div", {class: "stats", style: "margin:12px 0"},
         el("div", {class: "stat"}, el("b", {style: d.current < 0 ? "color:var(--danger)" : ""}, String(d.current)), el("span", {}, "vanna hozir kafeda"))),
@@ -153,7 +153,7 @@ function vnCafeView() {
     el("div", {class: "card"},
       el("h3", {}, "🕘 Tarix"),
       !d.history.length ? el("div", {class: "empty"}, "Hali yozuv yo'q") : el("div", {class: "list"}, d.history.map(vnHistRow)),
-      el("button", {class: "more", disabled: C.loading, onclick: () => vnOpen(C.id, true)}, C.loading ? "Yangilanmoqda..." : "↻ Yangilash")),
+      el("button", {class: "more", disabled: C.loading, onclick: () => vnOpen(C.id, true)}, C.loading ? "Yangilanmoqda..." : "🔄 Yangilash")),
     vnAdmin() ? el("div", {class: "card"},
       el("button", {class: "more", onclick: vnRename}, "✏️ Nomini o'zgartirish"),
       el("button", {class: "more", style: "color:var(--danger)", onclick: vnDeleteCafe}, "🗑 Ro'yxatdan olib tashlash")) : null,

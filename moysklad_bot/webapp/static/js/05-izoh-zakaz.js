@@ -111,7 +111,7 @@ function ordView() {
   const nNew = S.ship.sum ? (S.ship.sum.new || 0) : 0;
   const newBtn = W ? null : el("button", {class: "newbtn", onclick: () => newOrder()}, "＋ Yangi zakaz yozish");
   const top = el("div", {class: "card"}, el("div", {class: "seg two", style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow:visible"},
-    (W ? [["dem", "📦 Otgruzka"], ["ab", "🥬 Abarot"]] : [["ship", "🆕 Zakaz" + (nNew ? " · " + nNew : "")], ["dem", "📦 Otgruzka"], ["all", "🧾 Hammasi"], ["ab", "🥬 Abarot"]]).map(([k, label]) =>
+    (W ? [["dem", "📤 Otgruzka"], ["ab", "🔄 Abarot"]] : [["ship", "🆕 Zakaz" + (nNew ? " · " + nNew : "")], ["dem", "📤 Otgruzka"], ["all", "🧾 Hammasi"], ["ab", "🔄 Abarot"]]).map(([k, label]) =>
       el("button", {class: S.zv === k ? "on" : "", onclick: () => { S.zv = k; render(); }}, label))),
     W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "std" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "std"; S.std.sel = null; render(); }}, "📏 Standartlar"),
     W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "cm" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "cm"; render(); }}, "💬 Izoh tekshiruvi"));

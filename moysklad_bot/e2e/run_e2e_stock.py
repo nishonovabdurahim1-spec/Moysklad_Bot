@@ -82,7 +82,7 @@ with sync_playwright() as p:
     ok(op.locator(".trk i").nth(0).evaluate("e=>e.style.width") == "100%" and op.locator(".trk i").nth(1).evaluate("e=>e.style.width") == "0%", "bar uzunligi: eng ko'pi 100%, nol — 0%")
     page.screenshot(path=str(OUT / "s2_yorug_ochiq.png"))
 
-    page.click(".themebtn"); page.wait_for_function("document.documentElement.dataset.theme==='dark'")
+    page.click(".themetog"); page.wait_for_function("document.documentElement.dataset.theme==='dark'")
     ok(page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()") == "#1C1A2E", "qorong'i mavzu yoqildi (--bg qorong'i)")
     ok(page.locator(".stt .row2.open").count() == 1, "mavzu almashganda ochiq qator saqlandi")
     page.screenshot(path=str(OUT / "s3_qorongi_ochiq.png"))
