@@ -93,14 +93,15 @@ def _display_name(user: dict) -> str:
 
 
 # Ishchi (WORKER_IDS) uchun ruxsat etilgan yo'llar. Qolgani (zakazni o'zgartirish, otgruzka, standartlar, sozlamalar...) — 403.
-_WORKER_GET = re.compile(r"^/api/(bootstrap|products|counterparties|orders|ship-orders|demands|abarot|viloyat|product-image/[^/]+|orders/[^/]+|docs/[^/]+/[^/]+)$")
-_WORKER_POST = {"/api/viloyat/parse", "/api/viloyat/read", "/api/documents"}
+_WORKER_GET = re.compile(r"^/api/(bootstrap|products|counterparties|orders|ship-orders|demands|abarot|viloyat|product-image/[^/]+|orders/[^/]+|docs/[^/]+/[^/]+|vanna|vanna/cafes/\d+)$")
+_WORKER_POST = {"/api/viloyat/parse", "/api/viloyat/read", "/api/documents", "/api/vanna/cafes"}
+_WORKER_POST_RE = re.compile(r"^/api/vanna/cafes/\d+/events$")     # vanna: qaytgan / sanab chiqilgan son
 
 
 def worker_allowed(method: str, path: str) -> bool:
     if method == "GET":
         return bool(_WORKER_GET.match(path))
-    return method == "POST" and path in _WORKER_POST
+    return method == "POST" and (path in _WORKER_POST or bool(_WORKER_POST_RE.match(path)))
 
 
 # Skladchi (sklad.py): faqat «Sanash» (o'z ombori, o'z guruhi) va «Abarot». Narx, zakaz, hujjat, sozlamalar — 403.
@@ -785,4 +786,6 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
     ])
     from .ship_api import register as register_ship   # aylanma import bo'lmasligi uchun shu yerda
     register_ship(app)
+    from .vanna_api import register as register_vanna
+    register_vanna(app)
     return app

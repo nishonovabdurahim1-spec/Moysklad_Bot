@@ -38,6 +38,7 @@ HELP = (
     "/qarzlar — muddati o'tgan qarzdorlar (har hafta o'zi ham xabar beradi)\n"
     "/kamqoldi — kam qolgan va tugagan tovarlar (har kuni ertalab o'zi ham xabar beradi)\n"
     "/tochkalar — kuzatiladigan tochkalar ro'yxati (7:00 da zakaz bermaganlari keladi)\n"
+    "/vannalar — kafelardagi vannalar soni (kiritish: Ilova → «Vanna»)\n"
     "/zakazsiz — hozir: so'nggi 24 soatda zakaz bermagan tochkalar\n"
     "/tochka_ostatka — tochkalar oladigan tovarlardan kam qolganlari (yordamchilarga har kuni boradi)\n"
     "/salesdoc — Sales Doctor qoldig'ini MoySklad bilan solishtirish (agentlar uchun)\n"

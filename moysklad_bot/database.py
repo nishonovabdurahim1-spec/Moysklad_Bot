@@ -264,6 +264,36 @@ def init_db() -> None:
             )
             """
         )
+        # Kafelardagi vannalar hisobi (vanna.py)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vanna_cafes (      -- vanna beriladigan kafelar
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_id   TEXT NOT NULL UNIQUE,          -- MoySklad kontragenti (otgruzkalar shu bo'yicha olinadi)
+                agent_name TEXT NOT NULL,
+                label      TEXT NOT NULL,                 -- kafening to'liq nomi (yordamchi yozgan)
+                created_at INTEGER NOT NULL,
+                created_by INTEGER,
+                created_by_name TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vanna_events (     -- kim, qachon, nima yozgani (tarix)
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                cafe_id   INTEGER NOT NULL,
+                kind      TEXT NOT NULL,                  -- start | set | return
+                qty       INTEGER NOT NULL,
+                at        INTEGER NOT NULL,               -- unix vaqt
+                user_id   INTEGER,
+                user_name TEXT,
+                note      TEXT,
+                rid       TEXT UNIQUE                     -- ilovadan ikki marta bosilsa ham bitta yozuv
+            )
+            """
+        )
+        conn.execute("CREATE TABLE IF NOT EXISTS vanna_meta (k TEXT PRIMARY KEY, v TEXT)")
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():

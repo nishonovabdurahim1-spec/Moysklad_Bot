@@ -32,6 +32,7 @@ const ICONS = {   // faqat o'zimizning doimiy SVG chizmalari (foydalanuvchi ma'l
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   count: '<path d="M9 4h6v3H9z"/><path d="M7 5.5H5.5v15h13v-15H17"/><path d="M9 13.5l2 2 4-4.5"/>',
   move: '<path d="M4 9h15M15.5 5.5L19 9l-3.5 3.5"/><path d="M20 15H5M8.5 11.5L5 15l3.5 3.5"/>',
+  vanna: '<path d="M3 10h18l-2 9H5z"/><path d="M6 10V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/><path d="M9 14h6"/>',
   cust: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
 };
 function icon(name) {
@@ -176,6 +177,7 @@ function goTab(key) {
   if (key === "hist") resetHistory();
   if (key === "ord") { if (S.ship.rows) loadShip(true); else resetShip(); resetOrd(); }   // eski ro'yxat darrov ko'rinadi, yangisi fonda keladi
   if (key === "cust") resetCust();
+  if (key === "vn") resetVanna();
   render(); window.scrollTo(0, 0);
 }
 
@@ -185,7 +187,7 @@ function render() {
   const pos = focus ? keep.selectionStart : null;
   const actions = S.role !== "worker" && S.tab === "ord" && S.od && S.od.det && !S.od.editing && !S.od.edit && S.od.det.actions.length ? S.od.det.actions : null;
   const showBar = (S.tab === "doc" && !S.done && !S.fu.open && !S.vl.open) || !!actions;
-  const view = S.tab + (S.od ? "|od" : "") + (S.cd ? "|cd" : "");
+  const view = S.tab + (S.od ? "|od" : "") + (S.cd ? "|cd" : "") + (S.tab === "vn" ? (S.vn.add ? "|add" : S.vn.cafe ? "|" + S.vn.cafe.id : "") : "");
   const entering = S.shown !== view; S.shown = view;     // animatsiya faqat bo'lim almashganda
   const sy = window.scrollY;                          // qayta chizganda sahifa yuqoriga sakramasin
   document.body.classList.toggle("has-bar", showBar);
@@ -197,6 +199,7 @@ function render() {
     : S.tab === "ord" ? (S.od ? odView() : ordView())
     : S.tab === "cust" ? (S.cd ? cdView() : custView())
     : S.tab === "stock" ? stockView()
+    : S.tab === "vn" ? vannaView()
     : S.tab === "ab" ? abarotView() : historyView();
   $app.replaceChildren(...[
     el("header", {class: "hdr"},
@@ -211,10 +214,10 @@ function render() {
     el("main", {class: entering ? "enter" : ""}, main),
     showBar ? (actions ? actionBar(actions) : submitBar()) : null,
     el("nav", {class: "nav"},
-      ...(S.role === "worker" ? [tab("doc", "doc", "Viloyat"), tab("ord", "ord", "Otgruzka")] :
+      ...(S.role === "worker" ? [tab("doc", "doc", "Viloyat"), tab("ord", "ord", "Otgruzka"), tab("vn", "vanna", "Vanna")] :
         S.role === "sklad" ? [tab("stock", "stock", "Sanash"), tab("ab", "ord", "Abarot")] :
         [tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
-         tab("stock", "stock", "Qoldiq"), tab("hist", "hist", "Tarix")]))
+         tab("stock", "stock", "Qoldiq"), tab("vn", "vanna", "Vanna"), tab("hist", "hist", "Tarix")]))
   ].filter(Boolean));
   if (!entering && sy > 0) window.scrollTo(0, sy);
   if (focus) {
@@ -233,6 +236,8 @@ const tgAtLeast = v => !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v) &&
 function backAction() {          // hozirgi ko'rinishdan bir qadam orqaga qaytish (yo'q bo'lsa — null)
   if (S.od) return closeOrder;
   if (S.cd) return () => { S.cd = null; render(); };
+  if (S.tab === "vn" && S.vn.add) return () => { S.vn.add = null; render(); };
+  if (S.tab === "vn" && S.vn.cafe) return vnClose;
   if (S.fu && S.fu.open) return () => { S.fu.open = false; render(); };
   if (S.vl && S.vl.open && S.role !== "worker") return () => { S.vl.open = false; render(); };
   return null;
