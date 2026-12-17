@@ -111,7 +111,6 @@ async def run(live: bool | None = None) -> str:
         moves, short = plan_transfers(deficits, src_stock)
         lines = [title, f"Minus qoldiq: {len(deficits)} ta mahsulot ({html.escape(target['name'])})"]
         org = await autoship.get_org("other") if (live and moves) else None
-        stamp = datetime.now(TASHKENT).strftime("%d.%m.%Y %H:%M")
         for s in sources:
             pos = moves.get(s["id"])
             if not pos:
@@ -121,7 +120,7 @@ async def run(live: bool | None = None) -> str:
             if len(pos) > 15:
                 lines.append(f"… va yana {len(pos) - 15} ta")
             if live:
-                doc = await create_move(org, s, target, pos, f"Avto-balans {stamp} (bot)")
+                doc = await create_move(org, s, target, pos, "Автоперемещение")
                 lines.append(f"✅ Перемещение №{html.escape(str(doc.get('name', '?')))} yaratildi")
         if short:
             lines.append("\n⚠️ <b>Boshqa skladlarda ham yetmadi:</b>")
