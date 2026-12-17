@@ -65,9 +65,17 @@ if ($LASTEXITCODE) { Fail 'kutubxonalar o''rnatilmadi (internetni tekshiring).' 
 # 4) Sozlamalar (.env)
 Say '4/6 Sozlamalar...'
 $EnvFile = Join-Path $Root '.env'
-if ((Test-Path $EnvFile) -and ((Get-Item $EnvFile).Length -gt 0)) {
-  Say '.env allaqachon bor - tegilmadi.'
-} else {
+$Checker = Join-Path $Src 'deploy\windows\env_tekshir.py'
+$NoBom = New-Object System.Text.UTF8Encoding($false)
+$hasEnv = (Test-Path $EnvFile) -and ((Get-Item $EnvFile).Length -gt 0)
+$doFetch = $true
+if ($hasEnv) {
+  & $VPy -I $Checker $EnvFile --clean | Out-Null
+  Say '.env allaqachon bor (o''chirilmaydi).'
+  $a = Read-Host 'Render''dagi qolgan sozlamalarni ham shu .env ga qo''shaymi? Bor qiymatlar o''zgarmaydi. (h = ha, y = yo''q)'
+  $doFetch = ($a -match '^\s*h')
+}
+if ($doFetch) {
   Write-Host ''
   Write-Host 'Render API kalitini joylang (Render -> Account Settings -> API Keys -> Create API Key).' -ForegroundColor Yellow
   Write-Host 'Kalit ekranda ko''rinmaydi. Sichqonchaning o''ng tugmasi bilan joylab, Enter bosing:' -ForegroundColor Yellow
@@ -77,64 +85,28 @@ if ((Test-Path $EnvFile) -and ((Get-Item $EnvFile).Length -gt 0)) {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
   $env:RENDER_SERVICE_ID = $ServiceId
   $env:ENV_FILE = $EnvFile
-  $fetch = Join-Path $env:TEMP 'moysklad-render-env.py'
-  @'
-import json, os, urllib.parse, urllib.request
-
-key, sid, out = os.environ["RENDER_API_KEY"].strip(), os.environ["RENDER_SERVICE_ID"], os.environ["ENV_FILE"]
-skip = {"PYTHON_VERSION", "PORT", "WEBAPP_URL", "DB_PATH"}
-pairs, cursor = [], None
-while True:
-    q = {"limit": "100"}
-    if cursor:
-        q["cursor"] = cursor
-    req = urllib.request.Request(
-        f"https://api.render.com/v1/services/{sid}/env-vars?" + urllib.parse.urlencode(q),
-        headers={"Authorization": "Bearer " + key, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = json.load(r)
-    if not data:
-        break
-    for it in data:
-        ev = it.get("envVar", it)
-        k, v = ev.get("key"), ev.get("value") or ""
-        if k and v and k not in skip and not k.startswith("RENDER"):
-            pairs.append((k, v))
-    cursor = data[-1].get("cursor")
-    if len(data) < 100 or not cursor:
-        break
-if not pairs:
-    raise SystemExit("Render hech qanday sozlama qaytarmadi")
-
-
-def q(v):
-    return "'" + v.replace("\\", "\\\\").replace("'", "\\'") + "'"
-
-
-with open(out, "w", encoding="utf-8") as f:
-    f.write("# Render'dan ko'chirilgan sozlamalar\n")
-    for k, v in pairs:
-        f.write(f"{k}={q(v)}\n")
-print(f"{len(pairs)} ta sozlama ko'chirildi.")
-'@ | Set-Content -Path $fetch -Encoding UTF8
-  & $VPy -I $fetch
+  & $VPy -I (Join-Path $Src 'deploy\windows\render_env.py')
   $ok = ($LASTEXITCODE -eq 0)
-  Remove-Item $fetch -ErrorAction SilentlyContinue
   Remove-Item Env:RENDER_API_KEY -ErrorAction SilentlyContinue
   if (-not $ok) {
-    Write-Host ''
-    Write-Host 'Render''dan olib bo''lmadi. Bloknot ochiladi: qiymatlarni Render -> Moysklad_Bot -> Environment' -ForegroundColor Yellow
-    Write-Host 'sahifasidan KALIT=''qiymat'' ko''rinishida yozing, saqlang (Ctrl+S) va bloknotni yoping.' -ForegroundColor Yellow
-    @"
-TELEGRAM_BOT_TOKEN=''
-ADMIN_IDS=''
-WORKER_IDS=''
-MOYSKLAD_TOKEN=''
-WEBHOOK_SECRET=''
-"@ | Set-Content -Path $EnvFile -Encoding UTF8
-    Start-Process notepad.exe -ArgumentList "`"$EnvFile`"" -Wait
+    Write-Host 'Render''dan olib bo''lmadi (sababi yuqoridagi XATO qatorida). Qiymatlarni Bloknotda qo''lda kiritasiz.' -ForegroundColor Yellow
+    if (-not $hasEnv) {
+      $tpl = Get-Content -Raw -Encoding UTF8 (Join-Path $Src 'deploy\windows\env-namuna.txt')
+      [IO.File]::WriteAllText($EnvFile, $tpl, $NoBom)
+      Start-Process notepad.exe -ArgumentList "`"$EnvFile`"" -Wait
+    }
   }
 }
+
+# Majburiy sozlamalarni tekshirish (BOM ham shu yerda tuzatiladi)
+for ($try = 1; $try -le 3; $try++) {
+  & $VPy -I $Checker $EnvFile --add-missing
+  if ($LASTEXITCODE -eq 0) { break }
+  Write-Host 'Bloknot ochiladi: yetishmayotgan qiymatlarni qo''shtirnoq ichiga joylang, saqlang (Ctrl+S) va bloknotni yoping.' -ForegroundColor Yellow
+  Start-Process notepad.exe -ArgumentList "`"$EnvFile`"" -Wait
+}
+& $VPy -I $Checker $EnvFile --clean
+if ($LASTEXITCODE -ne 0) { Fail "majburiy sozlamalar to'ldirilmadi. Buyruqni qayta ishga tushiring." }
 
 # 5) Cloudflare tuneli (Mini App va MoySklad webhook uchun https manzil)
 Say '5/6 Cloudflare tuneli...'

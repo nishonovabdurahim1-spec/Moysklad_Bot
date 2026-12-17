@@ -6,7 +6,7 @@ import os
 
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(encoding="utf-8-sig")   # Windows Bloknoti qo'shadigan BOM ham o'qiladi
 
 
 def _get_admin_ids(raw: str) -> set[int]:

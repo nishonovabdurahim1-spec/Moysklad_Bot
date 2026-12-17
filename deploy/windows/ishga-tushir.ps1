@@ -51,6 +51,19 @@ function Start-Tunnel {
   else { Say 'Tunnel manzil bermadi: bot ishlaydi, lekin Mini App va avto-otgruzka hozircha ishlamaydi.' }
 }
 
+# .env tekshiruvi: BOM'ni tuzatadi, bo'sh qatorlarni olib tashlaydi, majburiylari yo'q bo'lsa Bloknotni ochadi
+$Checker = Join-Path $Root 'src\deploy\windows\env_tekshir.py'
+$EnvFile = Join-Path $Root '.env'
+if (Test-Path $Checker) {
+  while ($true) {
+    & $Py -I $Checker $EnvFile --clean
+    if ($LASTEXITCODE -ne 2) { break }
+    Say 'Bloknot ochiladi: yetishmayotgan qiymatlarni qo''shtirnoq ichiga joylang, saqlang (Ctrl+S) va yoping.'
+    & $Py -I $Checker $EnvFile --add-missing | Out-Null
+    Start-Process notepad.exe -ArgumentList "`"$EnvFile`"" -Wait
+  }
+}
+
 Stop-Mine 'python'
 $tun = $null; $url = ''
 while ($true) {
