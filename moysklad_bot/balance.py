@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import autoship
 import config
+import tg_text
 import moysklad_api as api
 
 logger = logging.getLogger(__name__)
@@ -116,22 +117,20 @@ async def run(live: bool | None = None) -> str:
             if not pos:
                 continue
             lines.append(f"\n📦 <b>{html.escape(s['name'])}</b> → {html.escape(target['name'])}: {len(pos)} ta pozitsiya")
-            lines += [f"• {html.escape(p['name'])}: {_num(p['qty'])}" for p in pos[:15]]
-            if len(pos) > 15:
-                lines.append(f"… va yana {len(pos) - 15} ta")
+            lines += [f"• {html.escape(p['name'])}: {_num(p['qty'])}" for p in pos]      # hammasi, qisqartirmasdan
             if live:
                 doc = await create_move(org, s, target, pos, "Автоперемещение")
                 lines.append(f"✅ Перемещение №{html.escape(str(doc.get('name', '?')))} yaratildi")
         if short:
             lines.append("\n⚠️ <b>Boshqa skladlarda ham yetmadi:</b>")
-            lines += [f"• {html.escape(x['name'])}: yetmaydi {_num(x['short'])}" for x in short[:15]]
+            lines += [f"• {html.escape(x['name'])}: yetmaydi {_num(x['short'])}" for x in short]
         return "\n".join(lines)
 
 
 async def notify(bot, text: str) -> None:
     for admin_id in config.ADMIN_IDS:
         try:
-            await bot.send_message(admin_id, text)
+            await tg_text.send_long(bot, admin_id, text)
         except Exception:
             logger.exception("Balans hisobotini yuborib bo'lmadi (%s)", admin_id)
 

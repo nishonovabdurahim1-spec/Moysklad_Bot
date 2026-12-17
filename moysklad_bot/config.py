@@ -217,6 +217,23 @@ STOCK_LOW_TOTAL = float(os.getenv("STOCK_LOW_TOTAL", "20") or 20)    # jami shun
 STOCK_ALERT_AT = os.getenv("STOCK_ALERT_AT", "09:00").strip()
 STOCK_ALERT_OUT = os.getenv("STOCK_ALERT_OUT", "1").strip().lower() not in ("0", "false", "no", "off", "")   # 0 = «Tugagan» qismi chiqmaydi
 
+# --- Tochkalar nazorati (tochka_watch.py, /tochkalar, /zakazsiz, /tochka_ostatka) ---
+# Ro'yxatdagi tochkalar (/tochkalar bilan beriladi) har kuni TOCHKA_WATCH_AT da tekshiriladi: so'nggi TOCHKA_WATCH_HOURS soatda
+# zakaz (Заказ покупателя) bermaganlari to'liq ro'yxat bilan yuboriladi. Bo'sh = o'chiq.
+TOCHKA_WATCH_AT = os.getenv("TOCHKA_WATCH_AT", "07:00").strip()
+TOCHKA_WATCH_HOURS = float(os.getenv("TOCHKA_WATCH_HOURS", "24") or 24)
+# Kimga: bo'sh = barcha ADMIN_IDS
+TOCHKA_WATCH_IDS = _get_admin_ids(os.getenv("TOCHKA_WATCH_IDS", "")) or ADMIN_IDS
+# Shu holatdagi zakazlar hisobga olinmaydi (bekor qilingan), «;» yoki «,» bilan
+TOCHKA_SKIP_STATES = [x.strip() for x in re.split(r"[;,]", os.getenv("TOCHKA_SKIP_STATES", "Отменен;Отменён")) if x.strip()]
+# Yordamchilarga qoldiq eslatmasi: tochkalar so'nggi TOCHKA_STOCK_DAYS kunda zakaz qilgan tovarlardan qoldig'i
+# TOCHKA_STOCK_COVER kunlik ehtiyojdan kam qolganlari (va tugaganlari) — HAMMASI, to'liq nomi bilan. Bo'sh = o'chiq.
+TOCHKA_STOCK_AT = os.getenv("TOCHKA_STOCK_AT", "07:00").strip()
+TOCHKA_STOCK_DAYS = max(int(float(os.getenv("TOCHKA_STOCK_DAYS", "7") or 7)), 1)
+TOCHKA_STOCK_COVER = float(os.getenv("TOCHKA_STOCK_COVER", "2") or 2)
+# Kimga: bo'sh = yordamchilar (WORKER_IDS) va adminlar
+TOCHKA_STOCK_IDS = _get_admin_ids(os.getenv("TOCHKA_STOCK_IDS", "")) or (WORKER_IDS | ADMIN_IDS)
+
 # --- Sales Doctor (SalesDoc) qoldiq sinxroni (salesdoc_sync.py, /salesdoc) ---
 # MoySklad qoldig'i (qoldiq − rezerv) agentlar ishlaydigan Sales Doctor omborlariga yoziladi.
 # SALESDOC_LOGIN / SALESDOC_PASSWORD — Sales Doctor'da bot uchun ochilgan ALOHIDA API foydalanuvchisi (faqat Render Environment'da).

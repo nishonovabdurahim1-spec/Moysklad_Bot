@@ -59,10 +59,17 @@ def test_report_all_fine_and_escapes_html(monkeypatch):
     assert "&lt;b&gt;Tort&lt;/b&gt;" in txt
 
 
-def test_long_lists_are_cut(monkeypatch):
-    low = [r(str(i), f"T{i:03}", 1) for i in range(40)]
-    txt = stock_alert.format_report({"low": low, "out": [], "low_total": 20})
-    assert "… va yana 15 ta" in txt and "T039" not in txt
+def test_long_lists_are_never_cut(monkeypatch):
+    low = [r(str(i), f"Tovar nomi juda uzun bolishi mumkin {i:03}", 1) for i in range(300)]
+    out = [r(f"o{i}", f"Tugagan {i:03}", 0) for i in range(60)]
+    txt = stock_alert.format_report({"low": low, "out": out, "low_total": 20})
+    assert "va yana" not in txt
+    import tg_text
+    parts = tg_text.split(txt)
+    assert len(parts) > 1 and all(len(p) <= 4096 for p in parts)
+    joined = "\n".join(parts)
+    assert all(f"Tovar nomi juda uzun bolishi mumkin {i:03}" in joined for i in range(300))
+    assert all(f"Tugagan {i:03}" in joined for i in range(60))
 
 
 def test_next_run(monkeypatch):

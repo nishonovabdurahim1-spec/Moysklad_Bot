@@ -7,6 +7,7 @@ from aiogram.types import Message
 
 import balance
 import moysklad_api as api
+import tg_text
 from .common import IsAdmin
 
 router = Router()
@@ -15,7 +16,8 @@ router = Router()
 async def _run(message: Message, live: bool | None) -> None:
     await message.answer("⏳ Ostatka tekshirilmoqda...")
     try:
-        await message.answer(await balance.run(live=live))
+        for part in tg_text.split(await balance.run(live=live)):     # uzun ro'yxat bir necha xabarda, kesilmaydi
+            await message.answer(part)
     except (balance.BalanceError, api.MoySkladError) as e:
         await message.answer(f"⚠️ {html.escape(str(e))}")
 

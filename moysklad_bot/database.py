@@ -254,6 +254,16 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tochka_watch (      -- kuzatiladigan tochkalar (/tochkalar): zakaz bermaganlar 7:00 da
+                agent_id   TEXT PRIMARY KEY,
+                agent_name TEXT NOT NULL,
+                label      TEXT,                           -- ro'yxatda qanday yozilgan (qog'ozdagi nom)
+                added_at   INTEGER
+            )
+            """
+        )
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():
@@ -723,3 +733,38 @@ def salesdoc_finish(ids: list[str], doc_name: str) -> None:
 def salesdoc_release(ids: list[str]) -> None:
     with _conn() as conn:
         conn.executemany("DELETE FROM salesdoc_done WHERE sd_id = ? AND status = 'pending'", [(i,) for i in ids])
+
+
+# ----------------------------------------------------------------------
+# Kuzatiladigan tochkalar (tochka_watch.py, /tochkalar)
+# ----------------------------------------------------------------------
+def tochka_watch_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM tochka_watch ORDER BY added_at, agent_name")]
+
+
+def tochka_watch_add(items: list[dict]) -> int:
+    """items: [{agent_id, agent_name, label}] -> nechta yangi qo'shildi (borlari nomi yangilanadi)."""
+    new = 0
+    now = int(time.time())
+    with _conn() as conn:
+        for i, it in enumerate(items):
+            have = conn.execute("SELECT 1 FROM tochka_watch WHERE agent_id = ?", (it["agent_id"],)).fetchone()
+            conn.execute(
+                "INSERT INTO tochka_watch (agent_id, agent_name, label, added_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(agent_id) DO UPDATE SET agent_name = excluded.agent_name, label = excluded.label",
+                (it["agent_id"], it["agent_name"], it.get("label") or "", now + i),
+            )
+            new += 0 if have else 1
+    return new
+
+
+def tochka_watch_replace(items: list[dict]) -> int:
+    with _conn() as conn:
+        conn.execute("DELETE FROM tochka_watch")
+    return tochka_watch_add(items)
+
+
+def tochka_watch_remove(agent_ids: list[str]) -> int:
+    with _conn() as conn:
+        return sum(conn.execute("DELETE FROM tochka_watch WHERE agent_id = ?", (a,)).rowcount for a in agent_ids)

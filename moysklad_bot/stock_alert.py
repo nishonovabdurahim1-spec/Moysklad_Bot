@@ -3,7 +3,8 @@
 Har kuni STOCK_ALERT_AT (standart 09:00, Toshkent) da barcha omborlar qoldig'i jamlanadi (Mini App «Qoldiq» jadvali bilan
 bir xil hisob) va adminlarga ro'yxat yuboriladi:
   - 📉 Kam qolgan: 0 < jami ≤ STOCK_LOW_TOTAL
-  - ⛔ Tugagan:    jami ≤ 0 (ko'p bo'lsa soni va birinchi bir nechtasi; STOCK_ALERT_OUT=0 bo'lsa bu qism chiqmaydi)
+  - ⛔ Tugagan:    jami ≤ 0 (STOCK_ALERT_OUT=0 bo'lsa bu qism chiqmaydi)
+Ro'yxat hech qachon qisqartirilmaydi: hamma tovar to'liq nomi bilan; uzun bo'lsa bir necha xabarga bo'linadi.
 Oldingi eslatmada bo'lmagan (yangi kamaygan) tovarlar 🆕 bilan belgilanadi va ro'yxat boshida turadi.
 
 Hech narsa yaratilmaydi va o'zgartirilmaydi — faqat xabar. O'chirish: STOCK_ALERT_AT= (bo'sh).
@@ -16,13 +17,12 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import config
+import tg_text
 from draft_store import get_catalog
 from services import stock_table
 
 logger = logging.getLogger(__name__)
 TASHKENT = timezone(timedelta(hours=5))
-TOP_LOW = 25
-TOP_OUT = 10
 
 _last_seen: set[str] = set()     # oldingi eslatmadagi tovarlar (🆕 belgisi uchun; bot qayta yonsa tozalanadi)
 
@@ -56,22 +56,17 @@ def format_report(rep: dict, seen: set[str] | None = None) -> str:
     lines = ["📦 <b>Qoldiq eslatmasi</b>", ""]
     if low:
         lines.append(f"📉 <b>Kam qolgan</b> (jami ≤ {_num(rep['low_total'])}): {len(low)} ta")
-        for r in _ordered(low, seen)[:TOP_LOW]:
+        for r in _ordered(low, seen):
             new = "🆕 " if not first_time and r["id"] not in seen else ""
             lines.append(f"• {new}{html.escape(r['name'])} — <b>{_num(r['total'])}</b>")
-        if len(low) > TOP_LOW:
-            lines.append(f"… va yana {len(low) - TOP_LOW} ta")
         lines.append("")
     if out:
         lines.append(f"⛔ <b>Tugagan</b> (jami 0 yoki minus): {len(out)} ta")
-        for r in _ordered(out, seen)[:TOP_OUT]:
+        for r in _ordered(out, seen):
             new = "🆕 " if not first_time and r["id"] not in seen else ""
             lines.append(f"• {new}{html.escape(r['name'])} — {_num(r['total'])}")
-        if len(out) > TOP_OUT:
-            lines.append(f"… va yana {len(out) - TOP_OUT} ta")
         lines.append("")
-    lines.append("To'liq ro'yxat: ilova → 📦 Qoldiq → «Kam qolgan» / «Tugagan».")
-    return "\n".join(lines)
+    return "\n".join(lines).strip()
 
 
 def kb():
@@ -101,7 +96,7 @@ async def notify(bot) -> None:
     _last_seen = {r["id"] for r in rep["low"] + rep["out"]}
     for admin in config.ADMIN_IDS:
         try:
-            await bot.send_message(admin, text, reply_markup=kb())
+            await tg_text.send_long(bot, admin, text, reply_markup=kb())
         except Exception:
             logger.exception("Adminga (%s) qoldiq eslatmasi yuborib bo'lmadi", admin)
 
