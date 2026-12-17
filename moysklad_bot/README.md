@@ -364,6 +364,18 @@ Eski `.xls` uchun `xlrd`, `.xlsx` uchun `openpyxl` kerak (`requirements.txt` da 
 ko'radi, lekin zakaz/otgruzkani o'zgartira olmaydi (server 403 qaytaradi). Telegramda zakaz xabarlari tugmasiz keladi.
 Viloyat sozlamalari: `VILOYAT_PRICE_TYPE`, `VILOYAT_PAYMENT`, `VILOYAT_STATE`, `VILOYAT_STATE_KOND`, `VILOYAT_ORG_KEYWORDS`, `VILOYAT_STORE_KEYWORDS`.
 
+## 🧹 Skladchi (xoztovarlar qoldig'i)
+
+Skladchi Mini App'da faqat ikki bo'limni ko'radi: **Sanash** va **Abarot**. Narx, qarz, zakaz, hujjat va admin buyruqlari unga yopiq (server 403 qaytaradi).
+- **Sanash**: o'z omborida, faqat ruxsat etilgan guruhdagi mahsulotlar. Haqiqiy sonni yozadi yoki **«Tugadi»** ni bosadi (0).
+  **«📋 Guruhdagi tovarlar»** — ombordagi qoldig'i bor barcha guruh tovarlari ro'yxati. Saqlashdan oldin farq ko'rsatiladi,
+  tasdiqlansa kunlik Списание / Оприходование hujjatiga yoziladi (`counting.py`). Boshqa skladdan Перемещение — faqat admin.
+- **Abarot**: filiallar kun bo'yicha nima olgani (zakazni ochmaydi).
+
+Sozlash botda (admin): `/skladchi` — holat; `/skladchi qosh ID`, `/skladchi ochir ID`, `/skladchi guruh Хозтовары`
+(`/skladchi guruh` — MoySklad guruhlari ro'yxati), `/skladchi ombor NOM` (`-` — hammasi). ID: skladchi botga /start yozsa, bot ko'rsatadi.
+`.env` dagi `SKLADCHI_IDS`, `SKLAD_GURUH`, `SKLAD_OMBOR` boshlang'ich qiymat; botda o'zgartirilgani ustun. Kod: `sklad.py`, `handlers/skladchi.py`.
+
 ## 💰 Mini App: qarzni yopish
 
 Mijoz → mijoz sahifasi → **«💰 To'lov (qarzni yopish)»**: jami qarz va eski-yangi bo'yicha taqsimot ko'rinadi; 1/3/6 oy, 1 yil, hammasi yoki aniq summa

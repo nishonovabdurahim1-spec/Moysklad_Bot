@@ -28,6 +28,14 @@ class IsWorker(BaseFilter):
         return user is not None and user.id in WORKER_IDS
 
 
+class IsSkladchi(BaseFilter):
+    """Skladchi (sklad.py): Mini App'da faqat «Sanash» va «Abarot»."""
+    async def __call__(self, event: Message | CallbackQuery) -> bool:
+        import sklad
+        user = event.from_user
+        return user is not None and user.id in sklad.ids()
+
+
 def worker_menu_kb():
     kb = InlineKeyboardBuilder()
     if WEBAPP_URL:

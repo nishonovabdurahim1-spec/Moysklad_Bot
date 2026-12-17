@@ -6,7 +6,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message
 
 from database import log
-from .common import IsAdmin, IsWorker, main_menu_kb, worker_menu_kb
+from .common import IsAdmin, IsSkladchi, IsWorker, main_menu_kb, worker_menu_kb
 
 router = Router()
 
@@ -43,7 +43,8 @@ HELP = (
     "/salesdoc — Sales Doctor qoldig'ini MoySklad bilan solishtirish (agentlar uchun)\n"
     "/ostatka — qoldiq ro'yxatini MoySklad bilan tenglashtirish (ro'yxatni «ОСТАТОК ...» sarlavhasi bilan yuboring)\n"
     "/zanjir — zanjir (Excel) zakazlari holati; Excel faylni (yoki ko'p fayl bitta ZIP'da) shunchaki yuboring\n"
-    "/quti — «1 quti = nechta dona» ni o'rgatish (izohdagi quti uchun)\n\n"
+    "/quti — «1 quti = nechta dona» ni o'rgatish (izohdagi quti uchun)\n"
+    "/skladchi — skladchi (xoztovar qoldig'i) profili: qo'shish, guruh va ombor\n\n"
     "<b>Avtomatik rejim:</b>\n"
     "Shunchaki buyurtmani yuboring (matn / rasm / forward) — "
     "bot uni tahlil qilib, hujjat qoralamasini chiqaradi.\n\n"
@@ -65,6 +66,19 @@ async def cmd_start_worker(message: Message):
         "👋 Salom! Bu yerda Viloyat nakladnoylarini yozasiz.\n\n"
         "📱 «Ilovani ochish» tugmasini bosing: filialni tanlab, yuk xatidagi tovarlarni yozing.\n"
         "Zakaz va otgruzka haqidagi xabarlar shu yerga ham keladi (ularni faqat ko'rasiz).",
+        reply_markup=worker_menu_kb())
+
+
+@router.message(CommandStart(), IsSkladchi())
+async def cmd_start_sklad(message: Message):
+    log(message.from_user.id, "start_sklad")
+    await message.answer(
+        "👋 Salom! Bu yerda xoztovarlar qoldig'ini to'g'rilab borasiz.\n\n"
+        "📱 «Ilovani ochish» tugmasini bosing:\n"
+        "• <b>Sanash</b> — mahsulotni topib haqiqiy sonini yozing. Tugagan bo'lsa «Tugadi» ni bosing (0 bo'ladi).\n"
+        "  «Guruhdagi tovarlar» tugmasi qoldig'i bor hamma tovarni ro'yxat qilib beradi.\n"
+        "• <b>Abarot</b> — filiallar kun bo'yicha nima olgani.\n\n"
+        "Saqlashdan oldin bot farqni ko'rsatadi, tasdiqlaganingizda MoySklad'da Списание yoki Оприходование bo'ladi.",
         reply_markup=worker_menu_kb())
 
 

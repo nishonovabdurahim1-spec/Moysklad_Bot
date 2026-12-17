@@ -113,6 +113,7 @@ function abShift(n) {
 }
 const qtyStr = (q, u) => (Math.round(q * 1000) / 1000).toLocaleString("ru-RU") + (u ? " " + u : "");
 function abOrderChips(orders) {
+  if (S.role === "sklad") return null;           // skladchi zakazni (narxlar bilan) ochmaydi
   return el("div", {style: "display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"}, orders.map(o =>
     el("button", {class: "more", style: "margin:0;padding:6px 10px;width:auto;font-size:12px", onclick: ev => { ev.stopPropagation(); openOrder(o.id); }},
       "🧾 №" + o.name + (o.qty != null ? " · " + qtyStr(o.qty) : ""))));

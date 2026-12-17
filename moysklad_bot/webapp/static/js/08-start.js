@@ -22,6 +22,10 @@
   S.boot = boot;
   S.role = boot.role || "admin";                 // «worker» — faqat Viloyat yozadi, qolganini ko'radi (o'zgartira olmaydi)
   if (S.role === "worker") { S.vl.open = true; S.zv = "dem"; vlLoad(); document.body.classList.add("worker"); }
+  if (S.role === "sklad") {                      // skladchi: faqat «Sanash» (o'z ombori, o'z guruhi) va «Abarot»
+    S.tab = "stock"; S.stockMode = "count"; document.body.classList.add("sklad");
+    if (boot.stores.length === 1) S.stockStore = boot.stores[0].id;
+  }
   const cs = Cache.get("ship"), co = Cache.get("ord");      // eski ro'yxatlar darrov; goTab/ordView ularni fonda yangilaydi
   if (cs) Object.assign(S.ship, cs);
   if (co) Object.assign(S.ord, co);
@@ -29,7 +33,7 @@
   applyPaymentDefault();
   render();
   Intro.finish();
-  if (S.role !== "worker") api("/api/summary").then(sum => { S.ship.sum = sum; render(); }).catch(() => {});   // «Zakaz» tabidagi kutayotganlar soni
+  if (S.role === "admin") api("/api/summary").then(sum => { S.ship.sum = sum; render(); }).catch(() => {});   // «Zakaz» tabidagi kutayotganlar soni
   const deep = new URLSearchParams(location.search).get("order");                    // Telegram xabaridagi «Ilovada ochish»
   if (deep) openOrder(deep);
 })();

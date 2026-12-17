@@ -164,6 +164,7 @@ const stockSearch = debounce(async () => {
 }, 700);
 
 function stockView() {
+  if (S.role === "sklad") return countView();    // skladchi: faqat sanash
   const mode = el("div", {class: "seg2 plain", role: "tablist"}, [["view", "Ko'rish"], ["count", "Sanash"], ["move", "Ko'chirish"]].map(([k, t]) =>
     el("button", {class: S.stockMode === k ? "on" : "", role: "tab", "aria-selected": S.stockMode === k ? "true" : "false", onclick: () => {
       S.stockMode = k; S.stockRes = null; Object.assign(S.cnt, {prev: null, mprev: null, done: null, vals: {}, names: {}, src: {}}); stockSearch(); render(); }}, t)));
@@ -179,12 +180,16 @@ function countRow(r) {
   return el("div", {class: "row", style: "cursor:default;flex-wrap:wrap"},
     el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
       el("div", {class: "sub"}, (r.article ? r.article + " · " : "") + "Tizimda: " + fmt(r.stock))),
-    el("div", {class: "end"}, el("input", {"data-k": "cnt-" + r.id, type: "text", inputmode: "decimal", placeholder: "Haqiqiy son",
+    el("div", {class: "end", style: "display:flex;gap:6px;align-items:center"},
+      r.stock ? el("button", {class: "ghost", style: "margin:0;width:auto;padding:8px 10px" + (v === "0" ? ";background:var(--coral);color:#fff" : ""),
+        "aria-label": r.name + " tugadi", onclick: () => {
+          if (v === "0") delete C.vals[r.id]; else { C.vals[r.id] = "0"; C.names[r.id] = r.name; } render(); }}, "Tugadi") : null,
+      el("input", {"data-k": "cnt-" + r.id, type: "text", inputmode: "decimal", placeholder: "Haqiqiy son",
       value: v === undefined ? "" : v, style: "width:110px;text-align:right",
       oninput: e => { const x = e.target.value; if (x.trim() === "") delete C.vals[r.id]; else { C.vals[r.id] = x; C.names[r.id] = r.name; } render(); }})),
     diff ? el("div", {class: "sub", style: "width:100%;margin-top:4px"},
       diff > 0 ? "Ortiqcha: +" + fmt(diff) + (C.src[r.id] ? " → Перемещение (" + storeName(C.src[r.id]) + " dan)" : " (Оприходование)") : "Kam: −" + fmt(-diff) + " (Списание)") : null,
-    diff > 0 ? el("div", {style: "width:100%;margin-top:4px"},
+    diff > 0 && S.role !== "sklad" ? el("div", {style: "width:100%;margin-top:4px"},
       select(S.boot.stores.filter(x => x.id !== S.stockStore), C.src[r.id] || "", v => { if (v) C.src[r.id] = v; else delete C.src[r.id]; render(); }, "Yangi tovar (Оприходование)")) : null);
 }
 
@@ -213,6 +218,18 @@ async function cntApply() {
     C.vals = {}; C.names = {}; C.src = {}; C.prev = null; S.stockRes = null;
   } catch (e) { toast(e.message); }
   C.busy = false; render();
+}
+
+// Skladchi: ombordagi qoldig'i bor barcha guruh tovarlari — ro'yxatdan tugaganlarini «Tugadi» bilan belgilaydi
+async function cntGroupList() {
+  const C = S.cnt; if (C.listBusy || !S.stockStore) return;
+  C.listBusy = true; render();
+  try {
+    const rows = await api("/api/sklad/list?store_id=" + encodeURIComponent(S.stockStore));
+    S.stockQ = ""; S.stockRes = {key: "|" + S.stockStore, rows};
+    if (!rows.length) toast("Bu omborda guruhdan qoldig'i bor tovar yo'q.");
+  } catch (e) { toast(e.message); }
+  C.listBusy = false; render();
 }
 
 async function cntHistory() {
@@ -308,6 +325,8 @@ function countView() {
       : S.stockRes && S.stockRes.key === key ? el("div", {class: "card"},
           S.stockRes.rows.length ? S.stockRes.rows.map(countRow) : el("div", {class: "empty"}, "Mahsulot topilmadi"))
       : el("div", {class: "empty"}, "Mahsulot nomini yozing, haqiqiy sonni kiriting"),
+    S.role === "sklad" && S.stockStore ? el("button", {class: "ghost", disabled: C.listBusy, onclick: cntGroupList},
+      C.listBusy ? "Yuklanmoqda..." : "📋 Guruhdagi tovarlar (qoldig'i borlari)") : null,
     n ? el("div", {class: "card"},
       el("button", {class: "more", disabled: C.busy, onclick: cntPreview}, C.busy ? "Hisoblanmoqda..." : "Saqlash (" + n + " ta) →"),
       el("button", {class: "ghost", onclick: () => { C.vals = {}; C.names = {}; render(); }}, "Tozalash")) : null,

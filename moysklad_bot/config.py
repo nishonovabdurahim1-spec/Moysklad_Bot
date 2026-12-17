@@ -25,6 +25,10 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 ADMIN_IDS = _get_admin_ids(os.getenv("ADMIN_IDS", ""))
 # Ishchilar: faqat «Viloyat» yozadi, otgruzka/abarotni ko'radi (o'zgartira olmaydi), Telegramdan xabar oladi (tugmalarsiz)
 WORKER_IDS = _get_admin_ids(os.getenv("WORKER_IDS", "")) - ADMIN_IDS
+# Skladchilar: Mini App'da faqat «Sanash» (o'z ombori, o'z guruhi) va «Abarot» — sklad.py. Botda /skladchi bilan ham qo'shiladi.
+SKLADCHI_IDS = _get_admin_ids(os.getenv("SKLADCHI_IDS", ""))
+SKLAD_GURUH = [x.strip() for x in os.getenv("SKLAD_GURUH", "").split(",") if x.strip()]    # mahsulot guruhi nomi(lari)
+SKLAD_OMBOR = [x.strip() for x in os.getenv("SKLAD_OMBOR", "").split(",") if x.strip()]    # ombor nomi (qismi) yoki ID
 
 # --- MoySklad ---
 MOYSKLAD_TOKEN = os.getenv("MOYSKLAD_TOKEN", "").strip()

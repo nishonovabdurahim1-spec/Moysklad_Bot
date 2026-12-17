@@ -196,7 +196,8 @@ function render() {
   const main = S.tab === "doc" ? docView()
     : S.tab === "ord" ? (S.od ? odView() : ordView())
     : S.tab === "cust" ? (S.cd ? cdView() : custView())
-    : S.tab === "stock" ? stockView() : historyView();
+    : S.tab === "stock" ? stockView()
+    : S.tab === "ab" ? abarotView() : historyView();
   $app.replaceChildren(...[
     el("header", {class: "hdr"},
       el("div", {class: "brand"}, el("div", {class: "logo"}, icon("logo")), el("span", {}, "MoySklad", el("i"))),
@@ -211,6 +212,7 @@ function render() {
     showBar ? (actions ? actionBar(actions) : submitBar()) : null,
     el("nav", {class: "nav"},
       ...(S.role === "worker" ? [tab("doc", "doc", "Viloyat"), tab("ord", "ord", "Otgruzka")] :
+        S.role === "sklad" ? [tab("stock", "stock", "Sanash"), tab("ab", "ord", "Abarot")] :
         [tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
          tab("stock", "stock", "Qoldiq"), tab("hist", "hist", "Tarix")]))
   ].filter(Boolean));

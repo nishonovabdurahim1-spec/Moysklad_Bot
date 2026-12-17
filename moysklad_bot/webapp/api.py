@@ -30,6 +30,7 @@ from moysklad_api import (
 )
 from moysklad_api import list_documents as ms_list_documents
 import services
+import sklad
 from services import stock_matrix, stock_report, stock_table
 from .auth import AuthError, validate_init_data
 
@@ -102,6 +103,17 @@ def worker_allowed(method: str, path: str) -> bool:
     return method == "POST" and path in _WORKER_POST
 
 
+# Skladchi (sklad.py): faqat «Sanash» (o'z ombori, o'z guruhi) va «Abarot». Narx, zakaz, hujjat, sozlamalar — 403.
+_SKLAD_GET = re.compile(r"^/api/(bootstrap|stock|sklad/list|abarot|count/history|product-image/[^/]+)$")
+_SKLAD_POST = {"/api/count/preview", "/api/count/apply"}
+
+
+def sklad_allowed(method: str, path: str) -> bool:
+    if method == "GET":
+        return bool(_SKLAD_GET.match(path))
+    return method == "POST" and path in _SKLAD_POST
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     if request.path.startswith("/api/"):
@@ -117,6 +129,10 @@ async def auth_middleware(request: web.Request, handler):
         elif user["id"] in request.app[WORKER_IDS]:
             request[ROLE] = "worker"
             if not worker_allowed(request.method, request.path):       # ishchi: faqat ko'rish + Viloyat nakladnoyi
+                return _err(403, "Bu amal faqat admin uchun.")
+        elif user["id"] in sklad.ids():
+            request[ROLE] = "sklad"
+            if not sklad_allowed(request.method, request.path):        # skladchi: faqat sanash va abarot
                 return _err(403, "Bu amal faqat admin uchun.")
         else:
             return _err(403, "Sizda ruxsat yo'q.")
@@ -217,6 +233,12 @@ async def bootstrap(request: web.Request) -> web.Response:
     saved = get_user_settings(uid)
     org = await initial_choice("org", saved.get("org_id"), config.DEFAULT_ORGANIZATION_ID)
     store = await initial_choice("store", saved.get("store_id"), config.DEFAULT_STORE_ID)
+    extra = {}
+    if request.get(ROLE) == "sklad":           # skladchi faqat o'z omborini ko'radi
+        stores = sklad.allowed_stores(stores)
+        if not store or store["id"] not in {s["id"] for s in stores}:
+            store = stores[0] if len(stores) == 1 else None
+        extra["sklad"] = {"groups": sklad.groups()}
 
     payments = {}
     for doc_type, pay in zip(DOC_TYPES, pays, strict=True):
@@ -237,6 +259,7 @@ async def bootstrap(request: web.Request) -> web.Response:
         "warnings": warnings,             # qaysi qismlar yuklanmadi (ilova ishlashda davom etadi)
         "role": request.get(ROLE, "admin"),
         "order_rule": org_rule(orgs),     # zakaz uchun tashkilot qoidasi (aeroport -> HASANOV GOODS, qolgani -> UNIGEL)
+        **extra,
     })
 
 
@@ -315,7 +338,44 @@ async def stock(request: web.Request) -> web.Response:
     if len(q) < 2:
         return web.json_response([])
     store_id = request.query.get("store_id") or None
+    if request.get(ROLE) == "sklad":
+        if not store_id or not await _sklad_store_ok(store_id):
+            return _err(403, "Bu ombor sizga ochilmagan.")
+        return web.json_response(await sklad.search(q, store_id))
     return web.json_response(await stock_report(q, store_id, limit=10))
+
+
+async def _sklad_store_ok(store_id: str) -> bool:
+    return store_id in {s["id"] for s in sklad.allowed_stores(await get_catalog("store"))}
+
+
+async def sklad_list(request: web.Request) -> web.Response:
+    """Skladchi: ombordagi qoldig'i bor barcha guruh mahsulotlari (tugaganini «Tugadi» bilan 0 qilish uchun)."""
+    store_id = request.query.get("store_id") or ""
+    if not store_id:
+        return _err(400, "Ombor tanlanmagan.")
+    if request.get(ROLE) == "sklad" and not await _sklad_store_ok(store_id):
+        return _err(403, "Bu ombor sizga ochilmagan.")
+    if not sklad.groups():
+        return _err(400, "Skladchi guruhi sozlanmagan. Admin botda /skladchi guruh <nom> yozsin.")
+    return web.json_response(await sklad.group_stock(store_id))
+
+
+async def _sklad_guard(request: web.Request, store_id: str, items: list) -> web.Response | None:
+    """Skladchi uchun: ombor va mahsulot guruhi ruxsat etilganmi. Boshqa skladdan Перемещение — yo'q."""
+    if request.get(ROLE) != "sklad":
+        return None
+    if not await _sklad_store_ok(store_id):
+        return _err(403, "Bu ombor sizga ochilmagan.")
+    for it in items:
+        if isinstance(it, dict):
+            it.pop("from_store", None)
+    pids = [str(it.get("product_id") or "") for it in items if isinstance(it, dict) and it.get("product_id")]
+    bad = await sklad.foreign_products(pids)
+    if bad:
+        names = [str(it.get("name") or it.get("product_id")) for it in items if isinstance(it, dict) and it.get("product_id") in bad]
+        return _err(403, "Bu mahsulot sizning guruhingizda emas: " + ", ".join(names[:3]))
+    return None
 
 
 async def viloyat_read(request: web.Request) -> web.Response:
@@ -336,8 +396,13 @@ async def count_preview(request: web.Request) -> web.Response:
     store_id = str(body.get("store_id") or "")
     if not store_id:
         return _err(400, "Ombor tanlanmagan.")
+    items = body.get("items") or []
+    if not isinstance(items, list):
+        return _err(400, "Mahsulotlar ro'yxati noto'g'ri.")
+    if (denied := await _sklad_guard(request, store_id, items)) is not None:
+        return denied
     try:
-        return web.json_response(await counting.preview(store_id, body.get("items") or []))
+        return web.json_response(await counting.preview(store_id, items))
     except counting.CountError as e:
         return _err(400, str(e))
 
@@ -348,10 +413,15 @@ async def count_apply(request: web.Request) -> web.Response:
     store_id, org_id = str(body.get("store_id") or ""), str(body.get("org_id") or "")
     if not store_id or not org_id:
         return _err(400, "Ombor va tashkilot tanlanishi shart.")
+    items = body.get("items") or []
+    if not isinstance(items, list):
+        return _err(400, "Mahsulotlar ro'yxati noto'g'ri.")
+    if (denied := await _sklad_guard(request, store_id, items)) is not None:
+        return denied
     stores = await get_catalog("store")
     store_name = next((x["name"] for x in stores if x["id"] == store_id), "?")
     try:
-        res = await counting.apply(store_id, store_name, org_id, body.get("items") or [], request[USER_ID],
+        res = await counting.apply(store_id, store_name, org_id, items, request[USER_ID],
                                    names={x["id"]: x["name"] for x in stores})
     except counting.CountError as e:
         return _err(400, str(e))
@@ -387,6 +457,9 @@ async def move_apply(request: web.Request) -> web.Response:
 
 
 async def count_history(request: web.Request) -> web.Response:
+    if request.get(ROLE) == "sklad":           # skladchi faqat o'z omborlari tarixini ko'radi
+        mine = {s["id"] for s in sklad.allowed_stores(await get_catalog("store"))}
+        return web.json_response([r for r in count_log_list(200) if r.get("store_id") in mine][:30])
     return web.json_response(count_log_list(30))
 
 
@@ -703,6 +776,7 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
         web.post("/api/count/preview", count_preview),
         web.post("/api/count/apply", count_apply),
         web.get("/api/count/history", count_history),
+        web.get("/api/sklad/list", sklad_list),
         web.post("/api/move/preview", move_preview),
         web.post("/api/move/apply", move_apply),
         web.post("/api/documents", create_doc),
