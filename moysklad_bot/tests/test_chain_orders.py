@@ -161,20 +161,22 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(r.missing_products), 1)
         self.assertIn(BARCODES[1], r.missing_products[0])
 
-    async def test_full_flow_creates_order_and_shipment(self):
+    async def test_full_flow_ships_directly_without_customer_order(self):
+        """Feed Up kabi: zakaz pokupatelya ochilmaydi, to'g'ridan-to'g'ri otgruzka («Договор», «Перечисление»)."""
         self.fake.add_cp()
         self.fake.add_products(price=4000)
         r = await chain_orders.import_order(self.order)
-        self.assertEqual((r.status, r.demand, r.ms_order), (chain_orders.SHIPPED, "18813", "11800"))
+        self.assertEqual((r.status, r.demand, r.ms_order), (chain_orders.SHIPPED, "18813", ""))
         self.assertEqual(r.total, 48000)
-        order_post = next(b for b in self.fake.posts if b.get("positions") and b.get("description", "").startswith("Excel zakaz"))
-        self.assertEqual([p["price"] for p in order_post["positions"]], [400000] * 4)      # tiyinda, MoySklad narxidan
-        self.assertEqual([p["quantity"] for p in order_post["positions"]], [3, 3, 3, 3])
-        self.assertEqual(order_post["deliveryPlannedMoment"], "2026-12-14 12:00:00")
-        self.assertIn("000000413188", order_post["description"])
-        self.assertTrue(any("customerorder" in p for p, _ in self.fake.puts))               # «Собран» ga ko'tarildi
-        self.assertTrue(any(b.get("organization") for b in self.fake.posts))                # otgruzka (demand) yaratildi
-        self.assertIn("otgruzka №18813", chain_orders.format_result(r))
+        demand = next(b for b in self.fake.posts if b.get("positions") and b.get("description", "").startswith("Excel zakaz"))
+        self.assertNotIn("customerOrder", demand)
+        self.assertTrue(demand["applicable"])
+        self.assertEqual([p["price"] for p in demand["positions"]], [400000] * 4)          # tiyinda, MoySklad narxidan
+        self.assertEqual([p["quantity"] for p in demand["positions"]], [3, 3, 3, 3])
+        self.assertIn("000000413188", demand["description"])
+        self.assertIn("2026-12-14", demand["description"])
+        self.assertFalse(self.fake.puts)                                                    # zakaz holati o'zgartirilmadi (zakaz yo'q)
+        self.assertIn("Otgruzka №18813", chain_orders.format_result(r))
 
     async def test_file_price_is_ignored(self):
         """Fayldagi «Цена закупки» (4000 / 0) emas, MoySklad narxi ishlatiladi."""
@@ -202,25 +204,24 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((r2.status, r2.demand), (chain_orders.SHIPPED, "18813"))
         self.assertEqual(len(self.fake.created_cp), 1)                # ikkinchi kontragent yaratilmadi
 
-    async def test_shipment_failure_keeps_order_and_retry_ships_without_new_order(self):
+    async def test_shipment_failure_is_retryable_and_ships_once(self):
         self.fake.add_cp()
         self.fake.add_products()
-        orig = autoship.auto_ship_one
+        orig = autoship.get_store
 
-        async def boom(order_id):
+        async def boom():
             raise autoship.ShippingError("Green life ombori topilmadi")
-        autoship.auto_ship_one = boom
+        autoship.get_store = boom
         try:
             r = await chain_orders.import_order(self.order)
         finally:
-            autoship.auto_ship_one = orig
-        self.assertEqual(r.status, chain_orders.ORDERED)
+            autoship.get_store = orig
+        self.assertEqual(r.status, chain_orders.ERROR)
         self.assertIn("ombori", r.error)
-        orders_before = len([b for b in self.fake.posts if b.get("positions") and b.get("description")])
+        self.assertFalse([b for b in self.fake.posts if b.get("positions")])           # hech narsa yaratilmadi
         r2 = await chain_orders.retry("000000413188")
         self.assertEqual(r2.status, chain_orders.SHIPPED)
-        orders_after = len([b for b in self.fake.posts if b.get("positions") and b.get("description")])
-        self.assertEqual(orders_after, orders_before)                  # zakaz takror ochilmadi
+        self.assertEqual(len([b for b in self.fake.posts if b.get("positions")]), 1)
 
     async def test_auto_ship_off_only_creates_order(self):
         self.fake.add_cp()

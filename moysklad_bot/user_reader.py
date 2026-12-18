@@ -97,7 +97,12 @@ async def _on_message(event, bot) -> None:
     from handlers import guruh
     import group_orders
 
+    import kirim
+
     chat_id = event.chat_id
+    if chat_id in kirim.watched_chats():                   # Snabjeniya: nakladnoy rasmlari -> Оприходование
+        await _on_invoice(event, bot)
+        return
     if chat_id not in group_orders.watched_chats():
         return
     sender = await event.get_sender()
@@ -123,6 +128,39 @@ async def _on_message(event, bot) -> None:
         await guruh.process_image(bot, gm, base64.b64encode(data).decode(), "image/jpeg")
     elif gm.text:
         await guruh.process_text(bot, gm)
+
+
+def _image_of(event) -> str | None:
+    """Rasm bo'lsa uning turi: oddiy rasm yoki rasm-fayl (JPG/PNG/WEBP)."""
+    if event.photo:
+        return "image/jpeg"
+    mime = getattr(getattr(event, "document", None), "mime_type", "") or ""
+    return mime if mime in ("image/jpeg", "image/png", "image/webp") else None
+
+
+async def _on_invoice(event, bot) -> None:
+    """Snabjeniya guruhi: har kim (xodimlar ham) tashlagan rasm nakladnoy sifatida tekshiriladi. Matn e'tiborsiz."""
+    from handlers import guruh, kirim as kirim_h
+
+    media = _image_of(event)
+    if not media:
+        return
+    sender = await event.get_sender()
+    if sender is not None and getattr(sender, "bot", False):
+        return
+    sid = getattr(sender, "id", None)
+    if not _first_time(event, event.chat_id, sid):
+        return
+    data = await event.download_media(file=bytes)
+    if not data or len(data) > 4_500_000:
+        return
+    chat = await event.get_chat()
+    gm = guruh.GroupMsg(
+        chat_id=event.chat_id, chat_title=getattr(chat, "title", "") or str(event.chat_id),
+        chat_username=getattr(chat, "username", None), message_id=event.message.id,
+        sender_id=sid, sender_name=_sender_name(sender), text=event.raw_text or "",
+    )
+    await kirim_h.process_image(bot, gm, base64.b64encode(data).decode(), media)
 
 
 async def list_groups(limit: int = 300) -> list[dict]:

@@ -29,6 +29,7 @@ sizda — bot tasdiqsiz hech narsa yaratmaydi.
 - 📦 **`/quti Фанта 1.5 = 12`** — «1 quti = nechta dona» ni o'rgatish; izohdagi «3 quti fanta» shunda avtomatik qo'shiladi (tovar o'zi quti hisobida yoki MoySklad'da «упаковки» bor bo'lsa — o'rgatish shart emas).
 - 📝 **Zakaz izohi** otgruzkada AI bilan tahlil qilinadi: aniq topilgan mahsulotlar nakladnoyga avtomatik qo'shiladi, noaniqlari adminga «tekshiring» deb aytiladi (`comment_ai.py`). Skladda qoldig'i yetmasa (minus): `COMMENT_MINUS=allow` (standart) — baribir qo'shadi va ogohlantiradi, `skip` — qo'shmaydi. MoySklad izohdan qo'shilgan mahsulotni rad etsa, asosiy otgruzka izohsiz saqlanadi. Mini App «💬 Izoh tekshiruvi»da har qator uchun skladdagi qoldiq va minus ogohlantirishi ko'rinadi. O'chirish: `COMMENT_ITEMS=0`.
 - 👥 **Telegram guruhidagi buyurtmalar**: bot siz ulagan guruhdagi xabarlarni (matn va rasm) AI bilan o'qiydi, buyurtmani ajratadi, sizga xabar beradi va MoySklad'da «Заказ покупателя» yaratadi (`GROUP_ORDER_MODE`: test / confirm / auto). Pastdagi «Guruh buyurtmalari» bo'limiga qarang (`group_orders.py`, `handlers/guruh.py`).
+- 📥 **Snabjeniya → Оприходование** (`kirim.py`, `handlers/kirim.py`): ta'minot guruhiga postavshik nakladnoyi rasmi tashlansa, shaxsiy profilingiz uni o'qiydi, AI (`OPENAI_MODEL`, masalan AnyModel orqali) postavshik, raqam, sana va qatorlarni chiqaradi, tovarlar MoySklad'ga moslanadi va sizga kartochka keladi. Tushunilmagan nom bir marta tugma bilan o'rgatiladi (keyin so'ralmaydi), «💬 Izoh» bilan nakladnoyni qanday tushunishni yozasiz — AI qayta o'qiydi, xohlasangiz izoh doimiy qoida bo'lib qoladi. **«✅ Tasdiqlash» bosilgandagina** Оприходование yaratiladi. Buyruqlar: `/kirim`, `/kirim_guruh`, `/kirim_izoh`, `/kirim_izohlar`, `/kirim_tarix` (nazorat), `/kirim_lugat`, `/kirim_unut`. Rasmni botga «kirim» izohi bilan yuborish ham mumkin. Sozlamalar: `KIRIM_CHATS`, `KIRIM_NOTIFY_IDS`, `KIRIM_ORG_KEYWORDS`, `KIRIM_STORE_KEYWORDS` (bo'sh — /setup dagi tanlov).
 - 🔐 Faqat adminlar uchun (xabar va tugmalar ham)
 - 🛡 Tasdiqlash tugmasini ikki marta bossangiz ham hujjat bitta yaratiladi
 
@@ -49,7 +50,8 @@ moysklad_bot/
 ├── autoship.py         # avto-otgruzka: «Собран» buyurtma -> otgruzka («Точка»)
 ├── appdata.py          # zakazlar: ro'yxat, tafsilot, holat, izoh, kunlik xulosa
 ├── customers.py        # mijozlar statistikasi: hafta / oy / yil bo'yicha buyurtmalar soni
-├── chain_orders.py     # zanjir (Excel) zakazlari: o'qish → kontragent → zakaz → otgruzka
+├── chain_orders.py     # zanjir (Excel) zakazlari: o'qish → kontragent → to'g'ridan-to'g'ri otgruzka (zakazsiz)
+├── kirim.py            # Snabjeniya: nakladnoy rasmi → Оприходование (tasdiq bilan)
 ├── backup.py           # bazani Telegramga zaxiralash / tiklash (BACKUP_AT)
 ├── debt_report.py      # muddati o'tgan qarzdorlar (haftalik eslatma, /qarzlar)
 ├── handlers/
@@ -254,7 +256,7 @@ Botga buyurtma faylini (.xls/.xlsx) yuboring — bir nechtasini birdan (albom) h
 2. Siz MoySklad'da kontragentga **narx turini** belgilaysiz, so'ng `/excel` → **▶️ Kutayotganlarni otgruzka qilish** (faylni qayta yuborish shart emas; qayta yuborsangiz ham bo'ladi).
 3. **Narx** — fayldan emas (u har faylda har xil), kontragentning narx turi bo'yicha mahsulot narxi. Narx topilmasa otgruzka **qilinmaydi**.
 4. Mahsulot **shtrix-kod** bo'yicha topiladi (keyin artikul/kod, keyin aniq nom). Topilmasa yoki ikkita chiqsa otgruzka qilinmaydi — yarim buyurtma yaratilmaydi.
-5. «Заказ покупателя» (holat «Собран») yaratiladi va darrov «Отгрузка» qilinadi. Miqdorlar aynan fayldagidek (standartga yaxlitlash va izoh AI'si o'chirilgan).
+5. **«Заказ покупателя» yaratilmaydi** — Feed Up kabi to'g'ridan-to'g'ri «Отгрузка» qilinadi (holat «Договор», «Тип оплаты» «Перечисление», yetkazish sanasi izohda). Miqdorlar aynan fayldagidek. Avval ochilib otgruzkasi chiqmagan eski zakazlar «🔁 Qayta urinish» bilan avvalgidek zakaz orqali otgruzka qilinadi. `CHAIN_AUTO_SHIP=0` — eski tartib: faqat zakaz ochiladi.
 6. Tashkilot — fayldagi «Поставщик» bo'yicha. Bir xil buyurtma raqami ikki marta otgruzka bo'lmaydi.
 
 Oxirida bitta xulosa: ✅ otgruzka, 🆕 yangi kontragent, ⏳ narx/mahsulot muammosi, ❌ xato, ↩️ avval qilingan.

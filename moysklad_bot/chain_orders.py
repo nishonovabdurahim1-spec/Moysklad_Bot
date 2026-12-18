@@ -6,9 +6,10 @@ Oqim (admin chatga .xls/.xlsx yuboradi):
   3. NARXLAR faqat MoySklad'dagi kontragentning narx turidan olinadi (faylning «Цена закупки» ustuni e'tiborga olinmaydi).
      Kontragent yangi bo'lsa yoki narx turi/narxlar yo'q bo'lsa — zakaz OCHILMAYDI, nima yetishmasligi aytiladi;
      admin narxlarni sozlagach «🔁 Qayta urinish» bosadi (faylni qayta yuborish shart emas);
-  4. zakaz pokupatelya (customerorder) ochiladi, so'ng mavjud avto-otgruzka mantig'i (autoship) otgruzka yaratadi
-     (tashkilot qoidasi, Green life ombori avvalgidek; otgruzka holati «Договор», «Тип оплаты» — «Перечисление»:
-     config.CHAIN_DEMAND_STATE / CHAIN_PAYMENT).
+  4. Feed Up kabi zakaz pokupatelyasiz to'g'ridan-to'g'ri OTGRUZKA yaratiladi (tashkilot qoidasi, Green life ombori;
+     holat «Договор», «Тип оплаты» — «Перечисление»: config.CHAIN_DEMAND_STATE / CHAIN_PAYMENT).
+     Avval ochilib, otgruzkasi chiqmay qolgan eski zakazlar esa avvalgidek zakaz orqali otgruzka qilinadi.
+     CHAIN_AUTO_SHIP=0 — faqat zakaz pokupatelya ochiladi (eski tartib), otgruzka qo'lda.
 
 Bu modul aiogram'ga bog'liq emas (testlash oson); Telegram qismi handlers/chain.py da.
 """
@@ -460,6 +461,9 @@ async def import_order(order: ChainOrder, auto_ship: bool | None = None) -> Resu
                 priced = await _price_items(order, cp["price_type"], res)
                 if priced is None:
                     return res
+                if auto_ship:                           # Feed Up kabi: zakaz pokupatelyasiz, to'g'ridan-to'g'ri otgruzka
+                    await _create_demand(order, cp, priced, res)
+                    return res
                 ms_order_id = await _create_order(order, cp, priced, res)
             else:                                       # zakaz avval ochilgan (otgruzka chiqmagan) — faqat otgruzka
                 res.ms_order = (prev or {}).get("ms_order_name") or ""
@@ -509,13 +513,7 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
 async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Result) -> str:
     org = await autoship.get_org("airport" if autoship.is_airport(cp["name"]) else "other")
     store = await autoship.get_store()
-    desc = f"Excel zakaz №{order.order_no} ({counterparty_name(order)})"
-    if order.delivery_date:
-        desc += f". Yetkazish: {order.delivery_date}"
-    if order.manager:
-        desc += f". Menejer: {order.manager}"
-    if order.note:
-        desc += f". Izoh: {order.note}"
+    desc = _description(order)
     extra = {"deliveryPlannedMoment": f"{order.delivery_date} 12:00:00"} if order.delivery_date else None
     doc = await api.create_document("customerorder", _id_of(org["meta"]["href"]), _id_of(store["meta"]["href"]),
                                     [{k: p[k] for k in ("product_id", "quantity", "price")} for p in priced],
@@ -525,6 +523,44 @@ async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Re
     res.ms_order = doc.get("name", "")
     res.status = ORDERED
     return order_id
+
+
+def _description(order: ChainOrder) -> str:
+    desc = f"Excel zakaz №{order.order_no} ({counterparty_name(order)})"
+    if order.delivery_date:
+        desc += f". Yetkazish: {order.delivery_date}"
+    if order.manager:
+        desc += f". Menejer: {order.manager}"
+    if order.note:
+        desc += f". Izoh: {order.note}"
+    return desc
+
+
+async def _create_demand(order: ChainOrder, cp: dict, priced: list[dict], res: Result) -> None:
+    """Zakaz pokupatelya ochmasdan otgruzka (Feed Up kabi): tashkilot qoidasi, Green life ombori,
+    holat CHAIN_DEMAND_STATE («Договор»), «Тип оплаты» CHAIN_PAYMENT («Перечисление»), sana — zakaz kuni qoidasi."""
+    from datetime import datetime, timedelta
+    org = await autoship.get_org("airport" if autoship.is_airport(cp["name"]) else "other")
+    store = await autoship.get_store()
+    state_meta = await autoship.get_demand_state_meta(config.CHAIN_DEMAND_STATE or None)
+    payment = await autoship.get_payment_attribute(config.CHAIN_PAYMENT or None)
+    body = {
+        "organization": {"meta": org["meta"]},
+        "agent": api.make_meta("counterparty", cp["id"]),
+        "store": {"meta": store["meta"]},
+        "positions": api._build_positions([{k: p[k] for k in ("product_id", "quantity", "price")} for p in priced]),
+        "applicable": True,
+        "state": {"meta": state_meta},
+        "description": _description(order),
+    }
+    if payment:
+        body["attributes"] = [payment]
+    moment = autoship.business_moment((datetime.utcnow() + timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S"))
+    if moment:
+        body["moment"] = moment
+    demand = await autoship.post_demand(body)
+    res.demand = demand.get("name", "?")
+    res.status = SHIPPED
 
 
 async def _ship(order: ChainOrder, ms_order_id: str, res: Result, auto_ship: bool) -> None:
@@ -642,7 +678,9 @@ def format_result(r: Result) -> str:
                 + (f", otgruzka №{_e(r.demand)}" if r.demand else "") + ". Qayta ochilmadi.")
     if r.status == SHIPPED:
         body = "\n".join(f"  • {_e(x['name'])} — {_n(x['qty'])} × {_n(x['price'])}" for x in r.lines)
-        return (f"{head}\n\n✅ <b>Zakaz №{_e(r.ms_order)} ochildi va otgruzka №{_e(r.demand)} yaratildi</b>\n"
+        done = (f"Zakaz №{_e(r.ms_order)} ochildi va otgruzka №{_e(r.demand)} yaratildi" if r.ms_order
+                else f"Otgruzka №{_e(r.demand)} yaratildi")
+        return (f"{head}\n\n✅ <b>{done}</b>\n"
                 + (f"{body}\n" if body else "") + f"💰 Jami: <b>{_n(r.total)} so'm</b>")
     if r.status == ORDERED:
         return (f"{head}\n\n🟡 Zakaz №{_e(r.ms_order)} ochildi, lekin <b>otgruzka yaratilmadi</b>"

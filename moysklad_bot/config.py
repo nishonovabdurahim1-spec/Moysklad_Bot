@@ -305,6 +305,15 @@ GROUP_PREFILTER = os.getenv("GROUP_PREFILTER", "1").strip().lower() not in ("0",
 # 1 = adminlar va ishchilarning guruhdagi xabarlari buyurtma deb tekshirilmaydi («ok, yuboramiz» kabi javoblar)
 GROUP_SKIP_STAFF = os.getenv("GROUP_SKIP_STAFF", "1").strip().lower() not in ("0", "false", "no", "off", "")
 
+# --- Snabjeniya: guruhga tashlangan postavshik nakladnoylari -> Оприходование (kirim.py, handlers/kirim.py) ---
+# Guruhni shaxsiy profilingiz o'qiydi (user_reader.py); guruh botdagi /kirim_guruh bilan tanlanadi yoki shu yerda ID bilan.
+KIRIM_CHATS = {int(x) for x in os.getenv("KIRIM_CHATS", "").replace(" ", "").split(",") if x.lstrip("-").isdigit()}
+# Nakladnoy kartochkasi kimga boradi: bo'sh = barcha ADMIN_IDS (tugmalar faqat adminlarda ishlaydi)
+KIRIM_NOTIFY_IDS = _get_admin_ids(os.getenv("KIRIM_NOTIFY_IDS", "")) or ADMIN_IDS
+# Оприходование qaysi tashkilot / omborga: nomidagi kalit so'z (bo'sh = admin /setup da tanlagani)
+KIRIM_ORG_KEYWORDS = [k.strip().lower() for k in os.getenv("KIRIM_ORG_KEYWORDS", "").split(",") if k.strip()]
+KIRIM_STORE_KEYWORDS = [k.strip().lower() for k in os.getenv("KIRIM_STORE_KEYWORDS", "").split(",") if k.strip()]
+
 # Guruhni SIZNING shaxsiy Telegram profilingiz o'qiydi (user_reader.py, faqat o'qish). Uchalasi bo'lsagina ishlaydi.
 # TG_API_ID / TG_API_HASH — my.telegram.org → API development tools.
 # TG_SESSION — telegram_login.py chiqargan satr. Bu profilingizga TO'LIQ kirish kaliti: faqat Render Environment'da saqlang.

@@ -294,6 +294,60 @@ def init_db() -> None:
             """
         )
         conn.execute("CREATE TABLE IF NOT EXISTS vanna_meta (k TEXT PRIMARY KEY, v TEXT)")
+        # Snabjeniya: guruhga kelgan postavshik nakladnoylari -> Оприходование (kirim.py, handlers/kirim.py)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kirim_groups (      -- nakladnoy rasmlari o'qiladigan guruhlar (/kirim_guruh)
+                chat_id    INTEGER PRIMARY KEY,
+                title      TEXT,
+                added_by   INTEGER,
+                created_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kirim_aliases (     -- nakladnoydagi nom -> MoySklad tovari (bir marta o'rgatiladi)
+                akey         TEXT PRIMARY KEY,             -- viloyat.key(nom)
+                alias        TEXT NOT NULL,                -- nakladnoyda qanday yozilgan
+                product_id   TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                per          REAL NOT NULL DEFAULT 1,      -- nakladnoydagi 1 birlik = MoySklad'da nechta
+                updated_at   INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kirim_notes (       -- «Izohlar»: nakladnoylarni qanday tushunish kerakligi (AI'ga beriladi)
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                text       TEXT NOT NULL,
+                created_by INTEGER,
+                created_at INTEGER
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kirim_log (         -- nazorat: har bir nakladnoy va uning taqdiri
+                sid        TEXT PRIMARY KEY,
+                chat_id    INTEGER,
+                message_id INTEGER,
+                link       TEXT,
+                sender     TEXT,
+                supplier   TEXT,
+                number     TEXT,
+                inv_date   TEXT,
+                total      REAL,
+                status     TEXT,                           -- kutilmoqda | tasdiqlandi | bekor
+                enter_name TEXT,
+                comment    TEXT,
+                user_name  TEXT,                           -- kim tasdiqladi / bekor qildi
+                created_at INTEGER,
+                updated_at INTEGER
+            )
+            """
+        )
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():
@@ -798,3 +852,92 @@ def tochka_watch_replace(items: list[dict]) -> int:
 def tochka_watch_remove(agent_ids: list[str]) -> int:
     with _conn() as conn:
         return sum(conn.execute("DELETE FROM tochka_watch WHERE agent_id = ?", (a,)).rowcount for a in agent_ids)
+
+
+# ----------------------------------------------------------------------
+# Snabjeniya: nakladnoy -> Оприходование (kirim.py)
+# ----------------------------------------------------------------------
+def kirim_group_add(chat_id: int, title: str, added_by: int) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO kirim_groups (chat_id, title, added_by, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title",
+            (chat_id, title, added_by, int(time.time())),
+        )
+
+
+def kirim_group_remove(chat_id: int) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM kirim_groups WHERE chat_id = ?", (chat_id,)).rowcount > 0
+
+
+def kirim_groups_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM kirim_groups ORDER BY created_at")]
+
+
+def kirim_alias_get(akey: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM kirim_aliases WHERE akey = ?", (akey,)).fetchone()
+        return dict(row) if row else None
+
+
+def kirim_alias_set(akey: str, alias: str, product_id: str, product_name: str, per: float = 1) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "INSERT INTO kirim_aliases (akey, alias, product_id, product_name, per, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(akey) DO UPDATE SET alias = excluded.alias, product_id = excluded.product_id, "
+            "product_name = excluded.product_name, per = excluded.per, updated_at = excluded.updated_at",
+            (akey, alias, product_id, product_name, float(per or 1), int(time.time())),
+        )
+
+
+def kirim_alias_delete(akey: str) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM kirim_aliases WHERE akey = ?", (akey,)).rowcount > 0
+
+
+def kirim_aliases_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM kirim_aliases ORDER BY alias")]
+
+
+def kirim_note_add(text: str, created_by: int | None) -> int:
+    with _conn() as conn:
+        cur = conn.execute("INSERT INTO kirim_notes (text, created_by, created_at) VALUES (?, ?, ?)",
+                           (text.strip(), created_by, int(time.time())))
+        return int(cur.lastrowid)
+
+
+def kirim_note_delete(note_id: int) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM kirim_notes WHERE id = ?", (note_id,)).rowcount > 0
+
+
+def kirim_notes_all() -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM kirim_notes ORDER BY id")]
+
+
+def kirim_log_save(sid: str, **fields) -> None:
+    """Nazorat jurnaliga yozadi (yangi bo'lsa qo'shadi, bor bo'lsa berilgan maydonlarni yangilaydi)."""
+    cols = ("chat_id", "message_id", "link", "sender", "supplier", "number", "inv_date", "total",
+            "status", "enter_name", "comment", "user_name")
+    fields = {k: v for k, v in fields.items() if k in cols}
+    now = int(time.time())
+    with _conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO kirim_log (sid, created_at, updated_at) VALUES (?, ?, ?)", (sid, now, now))
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            conn.execute(f"UPDATE kirim_log SET {sets}, updated_at = ? WHERE sid = ?", (*fields.values(), now, sid))
+
+
+def kirim_log_get(sid: str) -> dict | None:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM kirim_log WHERE sid = ?", (sid,)).fetchone()
+        return dict(row) if row else None
+
+
+def kirim_log_list(limit: int = 15) -> list[dict]:
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM kirim_log ORDER BY created_at DESC LIMIT ?", (limit,))]
