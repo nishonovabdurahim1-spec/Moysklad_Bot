@@ -216,7 +216,6 @@ function render() {
   const entering = S.shown !== view; S.shown = view;     // animatsiya faqat bo'lim almashganda
   const sy = window.scrollY;                          // qayta chizganda sahifa yuqoriga sakramasin
   document.body.classList.toggle("has-bar", showBar);
-  const org = S.boot && S.boot.organizations.find(o => o.id === S.orgId);
   const pending = S.ship.sum ? (S.ship.sum.new || 0) + (S.ship.sum.pending || 0) : 0;
   const tab = (key, ico, label, badge) => el("button", {class: "tab" + (S.tab === key ? " on" : ""), onclick: () => goTab(key)},
     /^[a-z]/.test(ico) ? icon(ico) : el("span", {class: "emo"}, ico), el("span", {}, label), badge ? el("i", {class: "nb"}, String(badge)) : null);
@@ -230,10 +229,6 @@ function render() {
     el("header", {class: "hdr"},
       el("div", {class: "brand"}, el("div", {class: "logo"}, icon("logo")), el("span", {}, "MoySklad", el("i"))),
       el("div", {class: "hr"},
-        org && S.role !== "worker" && S.tab === "doc" && !S.od ? el("button", {class: "pill", "aria-label": "Tashkilotni o'zgartirish", onclick: () => {
-          S.tab = "doc"; S.od = null; S.cd = null; render();
-          const t = document.getElementById("settings"); if (t) t.scrollIntoView({behavior: "smooth", block: "center"});
-        }}, icon("org", "sm"), el("span", {}, org.name)) : null,
         // ikonka ostida yozuv: ishchilar nima qilishini o'qib biladi. Tun/Kun — bosilganda nima bo'lishini ko'rsatadi
         el("button", {class: "themebtn", "aria-label": "Rang: " + SKINS[document.documentElement.dataset.skin][0] + " (keyingisi)", onclick: nextSkin},
           icon("palette"), el("span", {}, "Rang")),
@@ -324,6 +319,39 @@ try {
     });
   }
 } catch (_) { applyTheme("light"); }
+
+/* ---------- ochiladigan ro'yxatlar: brauzerning oddiy ro'yxati o'rniga pastdan chiqadigan varaq ----------
+   Hamma <select> uchun ishlaydi: bosilganda varaq ochiladi, tanlangani select'ga yoziladi va "change" yuboriladi. */
+function openSheet(sel) {
+  const old = document.querySelector(".dd-wrap"); if (old) old.remove();
+  const empty = [...sel.options].find(o => o.value === "");
+  const lab = sel.closest(".fld") && sel.closest(".fld").querySelector(":scope > span");
+  const title = lab ? lab.textContent.trim() : empty ? empty.textContent.replace(/\.+$/, "") : "Tanlang";
+  const wrap = el("div", {class: "dd-wrap"});
+  const close = () => { wrap.classList.add("out"); setTimeout(() => wrap.remove(), 180); };
+  const chk = el("span", {class: "ok"}); chk.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+  wrap.append(el("div", {class: "dd-bg", onclick: close}),
+    el("div", {class: "dd", role: "listbox", "aria-label": title},
+      el("div", {class: "grab"}), el("h4", {}, title),
+      el("div", {class: "dd-list"}, [...sel.options].filter(o => o.value !== "" && !o.disabled).map(o => {
+        const on = o.value === sel.value;
+        return el("button", {class: on ? "on" : "", role: "option", "aria-selected": on ? "true" : "false", onclick: () => {
+          close();
+          if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event("change", {bubbles: true})); }
+        }}, el("span", {}, o.textContent), on ? chk.cloneNode(true) : null);
+      }))));
+  document.body.append(wrap);
+  const cur = wrap.querySelector(".dd-list .on"); if (cur) cur.scrollIntoView({block: "nearest"});
+}
+(() => {
+  const pick = t => { const s = t && t.closest && t.closest("select"); return s && !s.disabled && !s.multiple ? s : null; };
+  let moved = false;
+  document.addEventListener("touchstart", () => { moved = false; }, {capture: true, passive: true});
+  document.addEventListener("touchmove", () => { moved = true; }, {capture: true, passive: true});
+  document.addEventListener("touchend", e => { const s = pick(e.target); if (!s || moved) return; e.preventDefault(); s.blur(); openSheet(s); }, true);
+  document.addEventListener("mousedown", e => { const s = pick(e.target); if (!s || e.button) return; e.preventDefault(); s.blur(); openSheet(s); }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { const w = document.querySelector(".dd-wrap"); if (w) w.remove(); } });
+})();
 
 function select(options, value, onchange, placeholder) {
   const s = el("select", {onchange: e => onchange(e.target.value)},
