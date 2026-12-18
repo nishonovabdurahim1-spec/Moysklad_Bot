@@ -135,7 +135,7 @@ function vilView() {
   const W = S.role === "worker";
   const head = [
     el("div", {style: "display:flex;align-items:center;gap:8px;margin:0 0 10px"},
-      W ? null : el("button", {class: "ghost", style: "margin:0;width:auto;padding:8px 14px", onclick: () => { V.open = false; render(); }}, "‹ Orqaga"),
+      W ? null : backBtn(() => { V.open = false; render(); }, {style: "margin:0"}),
       el("div", {style: "font-weight:800;font-size:18px"}, "🚚 Viloyat"),
       W ? null : el("div", {class: "hint", style: "margin-left:auto"}, "narx: " + (V.ptype || "Вилоят"))),
     W ? null : el("div", {class: "seg", style: "margin-bottom:10px"}, tabs.map(([k, t]) => el("button", {class: V.tab === k ? "on" : "", onclick: () => { V.tab = k; V.sel = null; V.bsel = null; render(); }}, t)))];

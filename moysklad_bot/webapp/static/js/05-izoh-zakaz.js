@@ -230,7 +230,7 @@ function commentCard(o, D) {
 
 function odView() {
   const D = S.od;
-  const back = el("button", {class: "more back", onclick: closeOrder}, "← Orqaga");
+  const back = backBtn(closeOrder, {class: "ghost bk back"});
   if (D.loading) return [back, spinner()];
   if (D.err) return [back, el("div", {class: "err"}, "⚠️ " + D.err)];
   const o = D.det, kv = (k, v) => el("div", {class: "kv"}, el("span", {class: "hint"}, k), el("b", {}, v));

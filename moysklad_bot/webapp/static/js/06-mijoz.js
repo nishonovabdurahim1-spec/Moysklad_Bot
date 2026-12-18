@@ -124,7 +124,7 @@ function payCard() {
 
 function cdView() {
   const D = S.cd;
-  const back = el("button", {class: "more back", onclick: () => { S.cd = null; render(); }}, "← Orqaga");
+  const back = backBtn(() => { S.cd = null; render(); }, {class: "ghost bk back"});
   if (D.loading) return [back, spinner()];
   if (D.err) return [back, el("div", {class: "err"}, "⚠️ " + D.err)];
   const d = D.data;

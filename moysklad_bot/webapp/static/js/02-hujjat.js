@@ -59,7 +59,7 @@ function feedView() {
   let recent = []; try { recent = JSON.parse(localStorage.getItem("fu_recent") || "[]"); } catch (_) {}
   const out = [
     el("div", {style: "display:flex;align-items:center;gap:8px;margin:0 0 10px"},
-      el("button", {class: "ghost", style: "margin:0;width:auto;padding:8px 14px", onclick: () => { F.open = false; render(); }}, "‹"),
+      backBtn(() => { F.open = false; render(); }, {style: "margin:0"}),
       el("div", {style: "font-weight:800;font-size:18px"}, "🍦 Feed Up"),
       el("div", {class: "hint", style: "margin-left:auto"}, "Vertuno · Перечисление · Договор")),
     el("div", {class: "card"},
@@ -67,7 +67,7 @@ function feedView() {
         oninput: e => { F.text = e.target.value; F.tok++; fuCheck(); }}, F.text),
       recent.length ? el("div", {class: "scrollx", style: "display:flex;gap:6px;margin-top:8px"}, recent.map(n =>
         el("button", {class: "more", style: "margin:0;padding:6px 12px;width:auto;white-space:nowrap;font-size:13px", onclick: () => fuAdd(n)}, "+ " + n))) : null,
-      el("button", {class: "ghost", style: "margin:8px 0 0;padding:8px 12px", onclick: () => { F.all = !F.all; if (F.all && !F.names) fuLoadNames(); render(); }},
+      el("button", {class: "ghost", style: "margin:8px 0 0", onclick: () => { F.all = !F.all; if (F.all && !F.names) fuLoadNames(); render(); }},
         F.all ? "▴ Yopish" : "📋 Barcha filiallar"),
       F.all ? el("div", {style: "margin-top:8px"},
         el("input", {"data-k": "fuq", placeholder: "Filial qidirish...", value: F.q, oninput: e => { F.q = e.target.value; render(); }}),
@@ -280,7 +280,7 @@ function moveView() {
     C.mprev.map(r => el("div", {class: "row", style: "cursor:default"}, el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
       el("div", {class: "sub"}, "Ko'chiriladi: " + fmt(r.qty) + " · manbada: " + fmt(r.from_stock) + (r.short ? "  ⚠️ yetmaydi, manba minusga tushadi" : ""))))),
     el("button", {class: "more", disabled: C.busy, onclick: mvApply}, C.busy ? "Saqlanmoqda..." : "✅ Tasdiqlash"),
-    el("button", {class: "ghost", disabled: C.busy, onclick: () => { C.mprev = null; render(); }}, "Orqaga"))];
+    backBtn(() => { C.mprev = null; render(); }, {disabled: C.busy}))];
   return [
     el("div", {class: "card"},
       el("label", {}, "📤 Qayerdan"),
@@ -313,7 +313,7 @@ function countView() {
       el("div", {class: "grow"}, el("div", {class: "name"}, r.name),
         el("div", {class: "sub"}, fmt(r.system) + " → " + fmt(r.counted) + (r.kind ? "  (" + (r.diff > 0 ? "+" : "−") + fmt(Math.abs(r.diff)) + ")" : "  o'zgarish yo'q") + (r.big && r.kind ? "  ⚠️ katta farq" : "") + (r.kind === "move" ? "  🔄 " + storeName(r.from_store) + " dan Перемещение" + (r.short ? "  ⚠️ u skladda tizim bo'yicha faqat " + fmt(r.from_stock) : "") : ""))))),
     el("button", {class: "more", disabled: C.busy, onclick: cntApply}, C.busy ? "Saqlanmoqda..." : "✅ Tasdiqlash"),
-    el("button", {class: "ghost", disabled: C.busy, onclick: () => { C.prev = null; render(); }}, "Orqaga"))];
+    backBtn(() => { C.prev = null; render(); }, {disabled: C.busy}))];
   return [
     el("div", {class: "card"},
       el("label", {}, "🏬 Ombor"),

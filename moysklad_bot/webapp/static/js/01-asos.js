@@ -39,6 +39,7 @@ const ICONS = {
   // yuk mashinasi — «Viloyat» (viloyatga jo'natish)
   truck: '<path class="f" d="M2 6h11v10H2z"/><path d="M2 6h11v10H2z"/><path d="M13 9.5h4l3.5 3.5v3H13z"/><circle cx="6" cy="17.5" r="1.9"/><circle cx="17" cy="17.5" r="1.9"/>',
   // aylana strelkalar — «Abarot» (kunlik aylanma)
+  back: '<path d="M15 5l-7 7 7 7"/>',
   turn: '<path d="M20 12a8 8 0 0 1-14.2 5"/><path d="M4 12a8 8 0 0 1 14.2-5"/><path d="M18.5 3v4.2h-4.2M5.5 21v-4.2h4.2"/>',
   cust: '<circle class="f" cx="9" cy="8" r="3.2"/><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
   palette: '<path class="f" d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.3-1.8-1.3-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.3-1.8-1.3-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
@@ -58,6 +59,8 @@ function icon(name, cls) {
   n.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   return n;
 }
+// «Orqaga» tugmasi hamma sahifada bir xil: rangli doirada strelka va yozuv
+const backBtn = (onclick, extra) => el("button", Object.assign({class: "ghost bk", onclick}, extra || {}), el("span", {class: "ar"}, icon("back")), "Orqaga");
 // Ikonka + matn (emoji o'rniga): sozlamalar, sarlavhalar
 const lbl = (name, text) => el("span", {class: "lbl"}, icon(name, "sm"), text);
 // Rasm yo'q mahsulotlar foni — tanlangan mavzu ranglaridan
