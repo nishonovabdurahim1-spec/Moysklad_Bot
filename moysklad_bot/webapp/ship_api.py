@@ -250,7 +250,7 @@ async def ship(request: web.Request) -> web.Response:
         database.ship_set_status(oid, "done", name)
         database.log(request[USER_ID], "shipment_created", {"order": oid, "demand": name, "via": "webapp"})
     from handlers.ship_cb import mark_shipped
-    await mark_shipped(request.app.get(BOT), oid, name, opts.get("state_name"), adjust=demand.get("_adjustments"), notes=demand.get("_notes"))   # Telegramdagi «Yangi zakaz» xabari yangilanadi
+    await mark_shipped(request.app.get(BOT), oid, name, opts.get("state_name") or demand.get("_state"), adjust=demand.get("_adjustments"), notes=demand.get("_notes"))   # Telegramdagi «Yangi zakaz» xabari yangilanadi
     return web.json_response({"ok": True, "name": name, "state": config.SHIP_DEMAND_STATE, "adjusted": demand.get("_adjustments") or [], "notes": demand.get("_notes") or []})
 
 
@@ -614,7 +614,7 @@ async def run_auto_ship(bot) -> int:
         if demand:
             n += 1
             database.log(0, "auto_shipment_created", {"order": oid, "demand": demand.get("name")})
-            await mark_shipped(bot, oid, demand.get("name", "?"), auto=True, adjust=demand.get("_adjustments"), notes=demand.get("_notes"))
+            await mark_shipped(bot, oid, demand.get("name", "?"), demand.get("_state"), auto=True, adjust=demand.get("_adjustments"), notes=demand.get("_notes"))
     return n
 
 

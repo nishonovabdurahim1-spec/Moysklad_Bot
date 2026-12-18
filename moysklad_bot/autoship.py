@@ -189,17 +189,18 @@ async def get_demand_state_meta(state_name: str | None = None) -> dict:
     raise ShippingError(f"Otgruzka holati «{wanted}» topilmadi. Mavjud holatlar: {names}")
 
 
-async def get_payment_attribute() -> dict | None:
+async def get_payment_attribute(value: str | None = None) -> dict | None:
     """Otgruzkadagi majburiy «Тип оплаты» maydoni uchun tayyor qiymat (yoki None — maydon yo'q).
-    Maydon nomi config.PAYMENT_ATTR_NAME, qiymati config.PAYMENT_ATTR_VALUE (draft_store orqali)."""
+    Maydon nomi config.PAYMENT_ATTR_NAME, qiymati value (berilmasa config.PAYMENT_ATTR_VALUE) (draft_store orqali)."""
+    wanted = value or config.PAYMENT_ATTR_VALUE
     pay = await draft_store.get_payment_options("demand")
     if not pay or not pay["options"]:
         return None
-    opt = next((o for o in pay["options"] if norm(o["name"]) == norm(config.PAYMENT_ATTR_VALUE)), None)
+    opt = next((o for o in pay["options"] if norm(o["name"]) == norm(wanted)), None)
     if opt is None:
         names = ", ".join(o["name"] for o in pay["options"])
         raise ShippingError(
-            f"«{config.PAYMENT_ATTR_NAME}» ro'yxatida «{config.PAYMENT_ATTR_VALUE}» topilmadi. "
+            f"«{config.PAYMENT_ATTR_NAME}» ro'yxatida «{wanted}» topilmadi. "
             f"Mavjudlari: {names}"
         )
     return {"meta": pay["attr_meta"], "value": {"meta": opt["meta"]}}
@@ -287,6 +288,15 @@ async def prepare(order_id: str, promote: bool = False) -> dict:
         "order": order, "agent": agent, "rows": rows, "positions": positions,
         "org": org, "store": store,
     }
+
+
+EXCEL_ORDER_PREFIXES = ("excel zakaz №", "excel №")     # chain_orders.py / excel_order.py yozadigan zakaz izohi boshi
+
+
+def is_excel_order(order: dict | None) -> bool:
+    """Zakaz Excel fayldan (do'kon zanjiri, masalan «Теген») bot tomonidan ochilganmi — izohi bo'yicha."""
+    desc = " ".join(((order or {}).get("description") or "").split()).lower()
+    return desc.startswith(EXCEL_ORDER_PREFIXES)
 
 
 def business_moment(order_moment: str | None, now: datetime | None = None) -> str | None:
@@ -490,8 +500,12 @@ async def create_shipment(order_id: str, store_id: str | None = None,
         ctx["store"] = {"name": st["name"], "meta": api.make_meta("store", store_id)["meta"]}
     adjustments = [] if exact else await apply_standards(ctx)
     notes = [] if exact else await apply_comment_items(ctx)
+    pay_name = None
+    if is_excel_order(ctx["order"]):            # Excel (zanjir) zakazi: «Договор» + «Перечисление» (tochkalardagi «Точка» emas)
+        state_name = state_name or config.CHAIN_DEMAND_STATE or None
+        pay_name = config.CHAIN_PAYMENT or None
     state_meta = await get_demand_state_meta(state_name)
-    payment_attr = await get_payment_attribute()
+    payment_attr = await (get_payment_attribute(pay_name) if pay_name else get_payment_attribute())
     long_pos: list[dict] = []
     if not exact and await _split_applies(ctx):
         ctx["positions"], long_pos = await split_long_positions(ctx)
@@ -553,6 +567,7 @@ async def create_shipment(order_id: str, store_id: str | None = None,
                 raise
             await _rollback(created, e)                    # ikkinchi hujjat yaratilmadi — birinchisini ham o'chiramiz (qayta urinish toza bo'lsin)
     demand = created[0]
+    demand["_state"] = state_name or config.SHIP_DEMAND_STATE
     longs = [(c, d[0]) for c, d in zip(created, docs) if d[4]]
     desc_l = ", ".join(f"{c.get('name', '?')} ({_org_name_of(c, dc, ctx)})" for c, dc in longs)
     if longs and not docs[0][4]:

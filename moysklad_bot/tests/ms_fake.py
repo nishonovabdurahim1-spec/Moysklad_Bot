@@ -113,7 +113,8 @@ class FakeMS:
                              {"name": "Сергили Склад", "meta": meta("store", "s2")}]}
         if method == "GET" and p == "/entity/demand/metadata":
             return {"states": [{"name": "Оплачено", "meta": {"href": "x/st1"}},
-                               {"name": "Точка", "meta": {"href": "x/st2"}}]}
+                               {"name": "Точка", "meta": {"href": "x/st2"}},
+                               {"name": "Договор", "meta": {"href": "x/st3"}}]}
         if method == "GET" and p == "/entity/demand/metadata/attributes":
             attr = {"name": "Тип оплаты", "type": self.pay_type, "required": True, "meta": {"href": "x/attr1"}}
             if self.pay_type == "customentity":
@@ -121,7 +122,8 @@ class FakeMS:
             return {"rows": [attr]}
         if method == "GET" and p == "/entity/customentity/ce1":
             return {"rows": [{"id": "e1", "name": "Наличные", "meta": {"href": "x/e1"}},
-                             {"id": "e2", "name": "Без оплаты", "meta": {"href": "x/e2"}}]}
+                             {"id": "e2", "name": "Без оплаты", "meta": {"href": "x/e2"}},
+                             {"id": "e3", "name": "Перечисление", "meta": {"href": "x/e3"}}]}
         if p.startswith("/entity/demand/") and not p.startswith("/entity/demand/metadata"):
             if method == "PUT":
                 self.puts.append((p, json_body)); return {}

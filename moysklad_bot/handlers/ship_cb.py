@@ -195,12 +195,12 @@ async def cb_ship_ok(callback: CallbackQuery):
         notes = demand.get("_notes") or []
         await _finish(
             callback,
-            f"✅ <b>Otgruzka №{html.escape(str(name))} yaratildi</b> — holati «{html.escape(config.SHIP_DEMAND_STATE)}»."
+            f"✅ <b>Otgruzka №{html.escape(str(name))} yaratildi</b> — holati «{html.escape(demand.get('_state') or config.SHIP_DEMAND_STATE)}»."
             + ("\n📏 Standartga to'g'rilandi:\n" + "\n".join(f"  • {html.escape(x)}" for x in adj[:20]) if adj else "")
             + ("\n📝 Izoh bo'yicha:\n" + "\n".join(f"  • {html.escape(x)}" for x in notes[:20]) if notes else ""),
             markup=invoice_kb(order_id),
         )
-        await mark_shipped(getattr(callback, "bot", None), order_id, name, adjust=adj, notes=notes)          # boshqa adminlardagi nusxalar ham yangilanadi
+        await mark_shipped(getattr(callback, "bot", None), order_id, name, demand.get("_state"), adjust=adj, notes=notes)          # boshqa adminlardagi nusxalar ham yangilanadi
 
 
 @router.callback_query(F.data.startswith("ship_no:"), IsAdmin())

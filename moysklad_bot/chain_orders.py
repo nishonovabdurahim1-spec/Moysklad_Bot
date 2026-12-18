@@ -7,7 +7,8 @@ Oqim (admin chatga .xls/.xlsx yuboradi):
      Kontragent yangi bo'lsa yoki narx turi/narxlar yo'q bo'lsa — zakaz OCHILMAYDI, nima yetishmasligi aytiladi;
      admin narxlarni sozlagach «🔁 Qayta urinish» bosadi (faylni qayta yuborish shart emas);
   4. zakaz pokupatelya (customerorder) ochiladi, so'ng mavjud avto-otgruzka mantig'i (autoship) otgruzka yaratadi
-     (tashkilot qoidasi, Green life ombori, «Точка» holati, «Тип оплаты» — hammasi avvalgidek).
+     (tashkilot qoidasi, Green life ombori avvalgidek; otgruzka holati «Договор», «Тип оплаты» — «Перечисление»:
+     config.CHAIN_DEMAND_STATE / CHAIN_PAYMENT).
 
 Bu modul aiogram'ga bog'liq emas (testlash oson); Telegram qismi handlers/chain.py da.
 """

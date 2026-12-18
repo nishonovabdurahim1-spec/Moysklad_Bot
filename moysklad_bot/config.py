@@ -134,6 +134,10 @@ ORG_OTHER_ID = os.getenv("ORG_OTHER_ID", "").strip()            # ixtiyoriy: ani
 # Otgruzkadagi majburiy "Тип оплаты" maydonining qiymati (maydon nomi: PAYMENT_ATTR_NAME)
 PAYMENT_ATTR_VALUE = "Без оплаты"
 
+# Excel zakazlar (do'kon zanjiri, masalan «Теген»): otgruzka tochkalarnikidek «Точка»/«Без оплаты» emas, shu holat va to'lov turi bilan
+CHAIN_DEMAND_STATE = os.getenv("CHAIN_DEMAND_STATE", "Договор").strip()
+CHAIN_PAYMENT = os.getenv("CHAIN_PAYMENT", "Перечисление").strip()
+
 # --- Ma'lumotlar bazasi ---
 DB_PATH = os.getenv("DB_PATH", "bot.db").strip()
 

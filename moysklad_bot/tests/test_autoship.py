@@ -95,6 +95,24 @@ class AutoshipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((pos["quantity"], pos["price"], pos["vat"]), (1, 1500000, 12))
         self.assertEqual(body["attributes"][0]["value"]["meta"]["href"], "x/e2")   # Без оплаты
 
+    async def test_excel_order_ships_as_dogovor_perechislenie(self):
+        for desc in ("Excel zakaz №000000415160 (Теген 13 Наманган). Yetkazish: 2026-12-21",
+                     "Excel № 000000415160 · Теген · 13 Наманган · yetkazish 21.12.2026"):
+            self.fake.posts.clear()
+            self.fake.order = make_order(agent="Т13 ТЕГЕН НАМАНГАН 6 МИКРОРАЙОН", description=desc)
+            res = await autoship.create_shipment("ord1")
+            body = self.fake.posts[0]
+            self.assertEqual(body["state"]["meta"]["href"], "x/st3")                     # Договор
+            self.assertEqual(body["attributes"][0]["value"]["meta"]["href"], "x/e3")     # Перечисление
+            self.assertEqual(res["_state"], "Договор")
+
+    async def test_normal_order_still_tochka(self):
+        self.fake.order = make_order(description="Yana 5 kg mango")
+        res = await autoship.create_shipment("ord1")
+        self.assertEqual(self.fake.posts[0]["state"]["meta"]["href"], "x/st2")           # Точка
+        self.assertEqual(self.fake.posts[0]["attributes"][0]["value"]["meta"]["href"], "x/e2")   # Без оплаты
+        self.assertEqual(res["_state"], "Точка")
+
     async def test_create_shipment_without_payment_field(self):
         self.fake.pay_type = "string"        # loyihadagi draft_store faqat «справочник» maydonini taniydi
         await autoship.create_shipment("ord1")
