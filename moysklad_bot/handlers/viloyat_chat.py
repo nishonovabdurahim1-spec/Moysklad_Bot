@@ -252,6 +252,12 @@ async def cb_pick(callback: CallbackQuery):
         await callback.answer("Muddati o'tdi, rasmni qayta yuboring.", show_alert=True)
         return
     s["picks"][ln["raw"]] = alias
+    # Tanlovni lug'atga yozamiz: keyingi safar shu yozuv (masalan rasmdan «КОНЧИК КИЧ» deb o'qilgan) so'ralmaydi
+    name = _name_of(ln["raw"])
+    src = next((a for a in database.vil_items_all() if a["alias"] == alias), None)
+    if src and src.get("product") and viloyat.key(name) != viloyat.key(alias):
+        _save_alias(name, src["product"], float(src.get("per") or 1))
+        s["note"] = f"🧠 Eslab qoldim: {name} → {src['product']}"
     await callback.answer("Tanlandi ✅")
     await _edit(callback, sid)
 

@@ -17,9 +17,21 @@ def test_boxes_are_used_when_present_else_qty():
     assert r["branch"] == "НАМАНГАН № 1" and r["date"] == "2026-12-02"
 
 
-def test_non_numeric_boxes_text_is_ignored():
-    r = waybill.build({"to": "ЖИЗЗАХ", "rows": [{"name": "ПТИЧИЙ", "boxes": "ТОРТ", "qty": 20, "price": 65000, "total": 1_300_000}]})
-    assert r["text"] == "ПТИЧИЙ 20" and not r["warnings"]
+def test_word_in_boxes_column_becomes_part_of_name():
+    """«СОНИ» ustunidagi so'z — ta'm/tur: БОН БОН КОКОС va БОН БОН БАНАН bitta «БОН БОН» ga tushib qolmasin."""
+    r = waybill.build({"to": "ФАРГОНА", "rows": [
+        {"name": "ПТИЧИЙ", "boxes": "ТОРТ", "qty": 20, "price": 65000, "total": 1_300_000},
+        {"name": "БОН БОН", "boxes": "КОКОС", "qty": 5, "price": 49500, "total": 247_500},
+        {"name": "КФС", "boxes": "ЗХИЛ", "qty": 15, "price": 37800, "total": 567_000},
+        {"name": "ШАРИК", "boxes": 12, "qty": 36, "price": 80000, "total": 2_880_000}]})
+    assert r["text"].splitlines() == ["ПТИЧИЙ ТОРТ 20", "БОН БОН КОКОС 5", "КФС ЗХИЛ 15", "ШАРИК 12"]
+    assert not r["warnings"]
+
+
+def test_prompt_lists_dictionary_names():
+    import database
+    database.vil_item_set("КОШИК КИЧ", "Ложка маленькая (1-кг)", 1, None, None)
+    assert "КОШИК КИЧ" in waybill._prompt()
 
 
 def test_arithmetic_mismatch_warns():

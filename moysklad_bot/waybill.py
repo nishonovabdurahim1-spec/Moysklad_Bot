@@ -24,10 +24,26 @@ FAQAT JSON qaytar, boshqa matn yozma:
 Qoidalar:
 - Faqat to'ldirilgan qatorlarni yoz (bo'sh qatorlar, jami «-» bo'lganlar kerak emas).
 - name: rasmda qanday yozilgan bo'lsa, shunday (qisqartmalarni ochma, tarjima qilma).
-- boxes: «СОНИ» ustuni. Bo'sh bo'lsa yoki raqam bo'lmasa (masalan «ТОРТ») — null.
+- boxes: «СОНИ» ustuni. Bo'sh bo'lsa — null. Unda raqam emas, SO'Z yozilgan bo'lsa (masalan «ЗХИЛ», «ФИС», «КОКОС»,
+  «БАНАН», «АССОРТИ», «ТОРТ») — bu tovar turi/ta'mi: boxes ga shu so'zni MATN qilib yoz (tashlab yuborma).
 - qty: «КГ/ШТ» ustuni. price: «НАРХИ». total: «УМУМИЙ НАРХИ». Sonlarni bo'sh joysiz, kasr nuqta bilan yoz (65000, 7.965).
 - grand_total: pastdagi «УМУМИЙ НАРХИ» jami summasi.
 - Qo'l bilan yozilgan yoki xira raqamda ham eng ehtimolini yoz."""
+
+
+def _prompt() -> str:
+    """Lug'atdagi nomlar ham beriladi: AI xira/qo'lyozma nomni shu yozilishlarga yaqinlashtirib o'qiydi
+    (masalan «КОШИК КИЧ» ni «КОНЧИК КИЧ» deb o'qimaydi)."""
+    try:
+        import database
+        names = sorted({" ".join((a["alias"] or "").split()) for a in database.vil_items_all() if a.get("alias")})
+    except Exception:
+        names = []
+    if not names:
+        return SYSTEM_PROMPT
+    return (SYSTEM_PROMPT + "\n- МАХСУЛОТ НОМИ odatda quyidagi ro'yxatdagi nomlardan biri. Rasmdagi yozuv ulardan biriga o'xshasa "
+            "(bir-ikki harf farq), ro'yxatdagi yozilishini ishlat. Ro'yxatda o'xshashi bo'lmasa — rasmdagidek yoz. "
+            "«СОНИ» ustunidagi so'zni (ta'm/tur) name ga qo'shma, boxes ga yoz.\nNomlar ro'yxati: " + "; ".join(names))
 
 
 class WaybillError(Exception):
@@ -67,6 +83,11 @@ def build(parsed: dict) -> dict:
         if not name:
             continue
         boxes, qty, price, total = (_num(r.get(k)) for k in ("boxes", "qty", "price", "total"))
+        kind = " ".join(str(r.get("boxes") or "").split())
+        if boxes is None and kind and not re.search(r"\d", kind):
+            # «СОНИ» ustunida so'z (ta'm/tur): «БОН БОН» + «КОКОС» = «БОН БОН КОКОС». Aks holda hamma Бон-бон bitta tovarga tushib qolardi
+            if kind.upper() not in name.upper():
+                name = f"{name} {kind}"
         use = boxes if boxes and boxes > 0 else qty
         if not use or use <= 0:
             warnings.append(f"«{name}»: son o'qilmadi, qatorni qo'lda yozing.")
@@ -89,7 +110,7 @@ async def _ask(image_b64: str, media_type: str) -> dict:
     blocks = [{"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
               {"type": "text", "text": "Ushbu yuk xatini o'qi va JSON qaytar."}]
     try:
-        text = await ai.ask(SYSTEM_PROMPT, blocks, max_tokens=3000)
+        text = await ai.ask(_prompt(), blocks, max_tokens=3000)
     except ai.AIError as e:
         raise WaybillError(str(e)) from e
     try:

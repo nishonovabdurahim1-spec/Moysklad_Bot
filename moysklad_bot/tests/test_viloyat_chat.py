@@ -281,3 +281,16 @@ def test_agent_names_error_keeps_old_message(monkeypatch):
         raise RuntimeError("net")
     monkeypatch.setattr(customers, "counterparty_names", boom)
     assert asyncio.run(viloyat.find_agents("ЯНГИ ФИЛИАЛ")) == []
+
+
+def test_picking_similar_name_is_remembered(monkeypatch):
+    """Rasmdan «КОНЧИК КИЧ» deb o'qildi (aslida КОШИК КИЧ): o'xshashi tanlansa — lug'atga yoziladi, keyin so'ralmaydi."""
+    m, ok = start(monkeypatch, "КОНЧИК КИЧ 2")
+    assert ok
+    text, kb = last(m)
+    data = next(d for t, d in kb if t.startswith("КОШИК КИЧ"))
+    asyncio.run(vc.cb_pick(cb(data)))
+    learned = {viloyat.key(a["alias"]): a["product"] for a in database.vil_items_all()}
+    assert learned[viloyat.key("КОНЧИК КИЧ")] == "Ложка маленькая (1-кг)"
+    m2, _ = start(monkeypatch, "КОНЧИК КИЧ 2")
+    assert "Hammasi aniq" in last(m2)[0]
