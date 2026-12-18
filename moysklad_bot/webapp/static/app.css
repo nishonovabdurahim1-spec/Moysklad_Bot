@@ -310,6 +310,8 @@ html[data-theme="dark"] .themebtn .svg{color:var(--coral)}
 .nav.few .tab{padding:10px 4px 9px;gap:4px;font-size:13.5px}
 .nav.few .tab .svg svg{width:28px;height:28px}
 .tab{position:relative}
+.tab .emo{font-size:22px;line-height:24px;height:24px}
+.tab.on .emo{animation:pop .4s ease}
 .nb{position:absolute;top:2px;right:calc(50% - 25px);min-width:18px;height:18px;padding:0 5px;border-radius:calc(9px*var(--rk));background:var(--vio);color:var(--on-vio);
   font-size:11px;font-style:normal;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
 .seg.two button{flex:1}

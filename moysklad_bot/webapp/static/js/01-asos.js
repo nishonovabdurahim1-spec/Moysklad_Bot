@@ -216,7 +216,7 @@ function render() {
   const org = S.boot && S.boot.organizations.find(o => o.id === S.orgId);
   const pending = S.ship.sum ? (S.ship.sum.new || 0) + (S.ship.sum.pending || 0) : 0;
   const tab = (key, ico, label, badge) => el("button", {class: "tab" + (S.tab === key ? " on" : ""), onclick: () => goTab(key)},
-    icon(ico), el("span", {}, label), badge ? el("i", {class: "nb"}, String(badge)) : null);
+    /^[a-z]/.test(ico) ? icon(ico) : el("span", {class: "emo"}, ico), el("span", {}, label), badge ? el("i", {class: "nb"}, String(badge)) : null);
   const main = S.tab === "doc" ? docView()
     : S.tab === "ord" ? (S.od ? odView() : ordView())
     : S.tab === "cust" ? (S.cd ? cdView() : custView())
@@ -241,8 +241,8 @@ function render() {
     el("nav", {class: "nav" + (S.role === "worker" || S.role === "sklad" ? " few" : "")},     // 2-3 bo'lim: kattaroq ikonka va yozuv
       ...(S.role === "worker" ? [tab("doc", "truck", "Viloyat"), tab("ord", "out", "Otgruzka"), tab("vn", "vanna", "Vanna")] :
         S.role === "sklad" ? [tab("stock", "count", "Sanash"), tab("ab", "turn", "Abarot")] :
-        [tab("doc", "doc", "Hujjat"), tab("ord", "ord", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
-         tab("stock", "stock", "Qoldiq"), tab("vn", "vanna", "Vanna"), tab("hist", "hist", "Tarix")]))
+        [tab("doc", "📝", "Hujjat"), tab("ord", "🛒", "Zakaz", pending), tab("cust", "🏪", "Mijoz"),
+         tab("stock", "📦", "Qoldiq"), tab("vn", "🍨", "Vanna"), tab("hist", "🕘", "Tarix")]))
   ].filter(Boolean));
   if (!entering && sy > 0) window.scrollTo(0, sy);
   if (focus) {
