@@ -15,8 +15,8 @@
   --btn:var(--coral);
   --on-coral:var(--navy);                                    /* urg'u (coral) ustidagi matn/ikonka */
   --btn-text:var(--on-coral);                                /* coral ustida navy matn: kontrast 5.7 */
-  /* ===== shrift, ikonka va shakl (har mavzu o'zinikini beradi) ===== */
-  --font:ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  /* ===== shrift, ikonka va shakl (hamma mavzuda bir xil, mavzular faqat rangni o'zgartiradi) ===== */
+  --font:"Nunito",ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   --hfont:var(--font);                                       /* sarlavha va raqamlar */
   --sw:1.9; --cap:round; --join:round;                       /* ikonka chizig'i: qalinlik, uchlari, burchaklari */
   --duo:none;                                                /* duoton ikonka to'ldirishi (none = faqat chiziq) */
@@ -42,64 +42,46 @@ html[data-theme="orange"]{
   --navy-hi:color-mix(in srgb,var(--navy) 66%,#C2763C);
 }
 /* ================= 🎨 MAVZULAR (skin) =================
-   Ilova har ochilganda ulardan biri tasodifiy tanlanadi (oldingisidan farqli) — <head> oxiridagi SKINS ro'yxati.
-   Har birida: 4 ta brend rangi, shrift, ikonka uslubi va burchaklar. Kontrast tests/test_palette.py da tekshiriladi.
+   «Rang» tugmasi bilan almashtiriladi, tanlangani eslab qolinadi — <head> dagi SKINS ro'yxati.
+   Har birida FAQAT ranglar: shrift, ikonka uslubi, burchak va soya hamma mavzuda bir xil (:root). Kontrast tests/test_palette.py da tekshiriladi.
    «flat» mavzularda (oq matnli tugma) gradientning yorug' uchi ishlatilmaydi: --coral-hi = --coral. */
 html[data-skin="zumrad"]{
   --navy:#0F2E28; --cream:#F1F7F4; --coral:#34C796; --vio:#0E7C66;
-  --font:"Manrope",system-ui,sans-serif; --sw:1.7; --rk:.85;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
 }
 html[data-skin="okean"]{
   --navy:#0B1B33; --cream:#F3F6FB; --coral:#2563EB; --vio:#0F766E; --on-coral:#FFFFFF;
   --coral-hi:var(--coral);
-  --font:"Inter",system-ui,sans-serif; --sw:1.6; --duo:currentColor; --rk:.5;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
-  --shadow:0 0 0 1px color-mix(in srgb,var(--navy) 9%,transparent),0 1px 2px color-mix(in srgb,var(--navy) 6%,transparent);
-  --glow:0 6px 14px color-mix(in srgb,var(--coral) 28%,transparent);
 }
 html[data-skin="laym"]{
   --navy:#16181D; --cream:#F4F5EF; --coral:#C8F03C; --vio:#3F4654;
-  --font:"Golos Text",system-ui,sans-serif; --hfont:"Unbounded","Golos Text",sans-serif;
-  --sw:2.3; --cap:square; --join:miter; --rk:.7;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
-  --glow:0 0 0 4px color-mix(in srgb,var(--coral) 30%,transparent);
 }
 html[data-skin="anor"]{
   --navy:#3A0D1A; --cream:#FFF4F4; --coral:#C81E3A; --vio:#7A1E48; --on-coral:#FFFFFF;
   --coral-hi:var(--coral);
-  --font:"Nunito",system-ui,sans-serif; --sw:2; --duo:currentColor; --rk:.9;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
 }
 html[data-skin="quyosh"]{
   --navy:#2B1D0E; --cream:#FFF8EC; --coral:#FFB020; --vio:#A8480C;
-  --font:"Rubik",system-ui,sans-serif; --sw:2.2; --rk:1.1;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
 }
 html[data-skin="osmon"]{
   --navy:#101A3A; --cream:#F2F5FF; --coral:#7FA6FF; --vio:#3730A3;
-  --font:"Noto Sans",system-ui,sans-serif; --hfont:"Montserrat","Noto Sans",sans-serif;
-  --sw:1.5; --duo:currentColor; --rk:.75;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
 }
 html[data-skin="lola"]{
   --navy:#2D0F2E; --cream:#FFF3FA; --coral:#FF7EBE; --vio:#8E2A8B;
-  --font:"Nunito",system-ui,sans-serif; --hfont:"Comfortaa","Nunito",sans-serif;
-  --sw:2; --duo:currentColor; --rk:1.2;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
 }
 html[data-skin="dengiz"]{
   --navy:#08302F; --cream:#EFF8F7; --coral:#FF8A65; --vio:#0B6E7F;
-  --font:"Fira Sans",system-ui,sans-serif; --sw:1.8; --cap:square; --join:miter; --rk:.6;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
-  --shadow:0 0 0 1px color-mix(in srgb,var(--navy) 8%,transparent),0 4px 12px color-mix(in srgb,var(--navy) 6%,transparent);
 }
 html[data-skin="qahva"]{
   --navy:#2A1E17; --cream:#F7F1EA; --coral:#D99A6C; --vio:#6B4F3A;
-  --font:"PT Sans",system-ui,sans-serif; --hfont:"Lora","PT Serif",serif; --sw:1.4; --rk:.4;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
-  --shadow:0 0 0 1px color-mix(in srgb,var(--navy) 10%,transparent);
-  --glow:none;
 }
 /* 🌙 Qorong'i mavzu (☀/🌙 tugmasi bilan almashtiriladi) — urg'u ranglari tanlangan mavzudan olinadi */
 html[data-theme="dark"]{
