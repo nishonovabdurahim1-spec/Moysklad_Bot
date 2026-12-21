@@ -160,6 +160,9 @@ FEEDUP_PRODUCTS = [x.strip() for x in os.getenv(
 FEEDUP_STATE = os.getenv("FEEDUP_STATE", "Договор")      # Feed Up zakazlari shu holatda yaratiladi
 FEEDUP_ORG_KEYWORDS = [x.strip() for x in os.getenv("FEEDUP_ORG_KEYWORDS", "vertuno,вертуно,вертуна").split(",") if x.strip()]
 FEEDUP_PAYMENT = os.getenv("FEEDUP_PAYMENT", "Перечисление")
+# Feed Up zakaz RASMI (Gmail «Заказ» skrinshoti): mahsulot kodi(lari) va bir xil nomli filiallarda so'rash
+FEEDUP_PRODUCT_CODES = [x.strip() for x in os.getenv("FEEDUP_PRODUCT_CODES", "07924").split(",") if x.strip()]
+FEEDUP_ASK_SAME_NAME = os.getenv("FEEDUP_ASK_SAME_NAME", "1") != "0"   # «Юнусобод» kabi: kod tanish bo'lmaguncha tanlatadi
 
 # Avtomatik otgruzka: «свои» guruhidagi tochkalardan kelgan zakaz, AUTO_SHIP_DELAY_MIN daqiqadan keyin o'zi otgruzka bo'ladi
 # (shu vaqt ichida zakazni tahrirlash yoki «⏸ To'xtatish» bosish mumkin). O'chirish: AUTO_SHIP=0

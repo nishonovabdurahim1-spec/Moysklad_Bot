@@ -212,3 +212,50 @@ async def agent_price_type(agent_id: str) -> str:
     """Kontragentning narx turi nomi («Feed Up» va h.k.); belgilanmagan bo'lsa — bo'sh."""
     data = await api._request("GET", f"/entity/counterparty/{agent_id}")
     return (data.get("priceType") or {}).get("name") or ""
+
+
+async def create_demand(agent_id: str, store_id: str, quantities: list[float], description: str = "") -> dict:
+    """Feed Up otgruzkasini to'g'ridan-to'g'ri yaratadi (Mini App'dagi tezkor otgruzka qoidalari bilan bir xil):
+    tashkilot — FEEDUP_ORG_KEYWORDS, «Тип оплаты» — FEEDUP_PAYMENT, holat — FEEDUP_STATE, narx — kontragentning
+    o'z narx turi, sana — zakaz kuni qoidasi (autoship.business_moment). quantities — feed_products() tartibida, dona.
+    Xato bo'lsa ValueError (foydalanuvchiga ko'rsatiladigan matn) ko'taradi."""
+    from datetime import datetime, timedelta
+
+    import autoship
+    from draft_store import get_catalog, get_payment_options
+
+    orgs = await get_catalog("org")
+    kws = [k.lower() for k in config.FEEDUP_ORG_KEYWORDS]
+    hit = [o for o in orgs if any(k in (o["name"] or "").lower() for k in kws)]
+    if len(hit) != 1:
+        raise ValueError("Feed Up uchun tashkilot topilmadi: «{}»".format("/".join(config.FEEDUP_ORG_KEYWORDS)))
+    attributes = None
+    pay = await get_payment_options("demand")
+    if pay and pay["options"]:
+        want = config.FEEDUP_PAYMENT.strip().lower()
+        opt = next((o for o in pay["options"] if o["name"].strip().lower() == want), None)
+        if not opt:
+            raise ValueError(f"Тип оплаты «{config.FEEDUP_PAYMENT}» topilmadi")
+        attributes = [{"meta": pay["attr_meta"], "value": {"meta": opt["meta"]}}]
+    try:
+        state_meta = await autoship.get_demand_state_meta(config.FEEDUP_STATE)
+    except autoship.ShippingError as e:
+        raise ValueError(str(e)) from e
+    prods, missing = await feed_products()
+    if missing:
+        raise ValueError("MoySklad'da topilmadi: " + ", ".join(missing))
+    ptype = await agent_price_type(agent_id)
+    items = []
+    for p, q in zip(prods, quantities, strict=True):
+        if q <= 0:
+            continue
+        price, ok = price_of(p, ptype)
+        if not ok:
+            raise ValueError(f"«{p['name']}» uchun «{ptype or 'narx turi belgilanmagan'}» narxi topilmadi")
+        items.append({"product_id": p["id"], "quantity": q, "price": price})
+    if not items:
+        raise ValueError("Mahsulot soni 0")
+    moment = autoship.business_moment((datetime.utcnow() + timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S"))
+    return await api.create_document(doc_type="demand", organization_id=hit[0]["id"], store_id=store_id, items=items,
+                                     agent_id=agent_id, description=description, attributes=attributes,
+                                     moment=moment, state_meta=state_meta)
