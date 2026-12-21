@@ -10,6 +10,7 @@ Bu modul:
 """
 import base64
 import logging
+import time
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
@@ -43,9 +44,28 @@ _IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}   # barcha
 _MAX_DOC_BYTES = 4_500_000                                               # Claude: bitta rasm 5 MB gacha
 
 
+_SEEN_GROUPS: dict[str, float] = {}
+
+
+def _quiet(message: Message) -> bool:
+    """«O'qilmoqda» xabari albomda faqat birinchi rasm uchun, Feed Up rasmlari yig'ilayotganda esa umuman yozilmaydi."""
+    if feedup_chat.is_collecting(message.from_user.id):
+        return True
+    g = getattr(message, "media_group_id", None)
+    if not g:
+        return False
+    now = time.time()
+    for k in [k for k, t in _SEEN_GROUPS.items() if now - t > 600]:
+        del _SEEN_GROUPS[k]
+    seen = g in _SEEN_GROUPS
+    _SEEN_GROUPS[g] = now
+    return seen
+
+
 async def _order_from_image(message: Message, bot: Bot, file_id: str, media_type: str) -> None:
     """Rasmni yuklab oladi, AI bilan o'qiydi (rasm izohi ham hisobga olinadi) va qoralama yasaydi."""
-    await message.answer("🔎 Rasmdagi buyurtma o'qilmoqda...")
+    if not _quiet(message):
+        await message.answer("🔎 Rasmdagi buyurtma o'qilmoqda...")
     try:
         file = await bot.get_file(file_id)
         buf = await bot.download_file(file.file_path)

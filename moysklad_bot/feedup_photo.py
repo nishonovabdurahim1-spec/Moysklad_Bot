@@ -152,23 +152,89 @@ def code_key(code: str | None) -> str | None:
     return f"feedup:{code}" if code else None
 
 
-def remembered_agent(code: str | None) -> dict | None:
-    """Shu kod uchun avval tanlangan kontragent {agent_id, agent_name} yoki None."""
-    k = code_key(code)
-    return database.chain_store_get(k) if k else None
+def name_key(shop: str | None) -> str | None:
+    """Kodsiz yozilgan filial uchun kalit: boshidagi tartib raqami («37 Альфраганус» → «альфраганус») olib tashlanadi."""
+    toks = feedup.key(shop or "").split()
+    while toks and toks[0].isdigit():
+        toks = toks[1:]
+    return "feedup:n:" + " ".join(toks) if toks else None
 
 
-def remember_agent(code: str | None, agent_id: str, agent_name: str) -> None:
-    k = code_key(code)
+def remembered_agent(code: str | None, shop: str | None = None) -> dict | None:
+    """Shu kod (yoki kod yo'q bo'lsa — nom) uchun saqlangan kontragent {agent_id, agent_name} yoki None."""
+    for k in (code_key(code), name_key(shop)):
+        row = database.chain_store_get(k) if k else None
+        if row and row.get("agent_id"):
+            return row
+    return None
+
+
+def remember_agent(code: str | None, agent_id: str, agent_name: str, shop: str | None = None) -> None:
+    k = code_key(code) or name_key(shop)
     if k:
         database.chain_store_set(k, agent_id, agent_name)
+
+
+def saved_names() -> list[dict]:
+    """/filiallar ro'yxati: [{"key": "44" yoki "альфраганус", "by": "kod"|"nom", "agent_name": ...}]."""
+    out = []
+    for r in database.chain_store_prefixed("feedup:"):
+        k = r["store_key"][len("feedup:"):]
+        if not r.get("agent_id"):
+            continue
+        out.append({"key": k[2:] if k.startswith("n:") else k, "by": "nom" if k.startswith("n:") else "kod",
+                    "agent_name": r.get("agent_name") or "", "store_key": r["store_key"]})
+    return out
+
+
+_SET_LINE = re.compile(r"^\s*(?P<left>.+?)\s*(?:=|→|->|—|:)\s*(?P<right>.+?)\s*$")
+
+
+def parse_set_lines(text: str) -> list[dict]:
+    """«44 = Feed Up - Алфраганус» yoki «Альфраганус(44) = Алфраганус» qatorlari.
+    Chap tomon: kod (faqat raqam) yoki filial nomi (qavsdagi kod bo'lsa — kod olinadi). O'ng tomon: to'liq nom."""
+    out = []
+    for raw in (text or "").splitlines():
+        raw = raw.strip()
+        if not raw:
+            continue
+        m = _SET_LINE.match(raw)
+        if not m:
+            out.append({"raw": raw, "error": "«kod = to'liq nom» ko'rinishida yozing"})
+            continue
+        left, right = m.group("left").strip(), m.group("right").strip()
+        mc = re.search(r"\(\s*(\d+)\s*\)\s*$", left)
+        if re.fullmatch(r"\d+", left):
+            code, shop = left, None
+        elif mc:
+            code, shop = mc.group(1), left[:mc.start()].strip()
+        else:
+            code, shop = None, left
+        if not (code or name_key(shop)):
+            out.append({"raw": raw, "error": "chap tomonda kod yoki nom yo'q"})
+            continue
+        out.append({"raw": raw, "code": code, "shop": shop, "full": right, "error": None})
+    return out
+
+
+async def find_full_name(full: str) -> tuple[dict | None, list[dict]]:
+    """To'liq nom bo'yicha Feed Up kontragenti: aniq mos (katta-kichik harf, bo'sh joysiz) yoki yagona aniq nomzod."""
+    agents = await feedup.feed_agents()
+    norm = lambda x: re.sub(r"[\s\-–—.]+", "", (x or "").lower().replace("ё", "е"))  # noqa: E731
+    exact = [a for a in agents if norm(a["name"]) == norm(full)]
+    if len(exact) == 1:
+        return exact[0], []
+    cands = feedup.match(full, agents)
+    if cands and cands[0]["score"] >= 0.9 and (len(cands) == 1 or cands[0]["score"] - cands[1]["score"] >= 0.1):
+        return cands[0], cands
+    return None, cands
 
 
 async def resolve(order: dict) -> dict:
     """Zakazga kontragent topadi: avval kod bo'yicha eslab qolingani, keyin nom bo'yicha.
     Natija: {"pick": {"id","name","price_type"} | None, "candidates": [...], "by": "kod"|"nom"|None}."""
     agents = await feedup.feed_agents()
-    saved = remembered_agent(order.get("code"))
+    saved = remembered_agent(order.get("code"), order.get("shop"))
     if saved:
         hit = next((a for a in agents if a["id"] == saved["agent_id"]), None)
         if hit:

@@ -146,3 +146,37 @@ def test_create_demand_uses_feedup_rules(monkeypatch):
     assert made["state_meta"] == {"href": "st/Договор"}
     assert [(i["product_id"], i["quantity"], i["price"]) for i in made["items"]] == [("P0", 20, 6800), ("P2", 20, 6800)]
     assert made["description"] == "Feed Up №1" and made["moment"]
+
+
+@pytest.mark.parametrize("line,code,shop,full", [
+    ("44 = Feed Up - Алфраганус", "44", None, "Feed Up - Алфраганус"),
+    ("034 → Feed Up - Учтепа", "034", None, "Feed Up - Учтепа"),
+    ("37 Альфраганус(44) = Алфраганус", "44", "37 Альфраганус", "Алфраганус"),
+    ("Альфраганус: Feed Up - Алфраганус", None, "Альфраганус", "Feed Up - Алфраганус"),
+])
+def test_parse_set_lines(line, code, shop, full):
+    r = feedup_photo.parse_set_lines(line)[0]
+    assert (r["error"], r["code"], r["shop"], r["full"]) == (None, code, shop, full)
+
+
+def test_parse_set_lines_bad():
+    assert feedup_photo.parse_set_lines("shunchaki matn")[0]["error"]
+
+
+def test_name_memory_and_list(monkeypatch):
+    _agents(monkeypatch, ["Feed Up - Алфраганус", "Feed up Альфрагус"])
+    agent, _ = asyncio.run(feedup_photo.find_full_name("feed up - алфраганус"))
+    assert agent["name"] == "Feed Up - Алфраганус"
+    feedup_photo.remember_agent(None, agent["id"], agent["name"], "Альфраганус")
+    o = feedup_photo.build(ai_json("37 Альфраганус(44)", "x1", "", 2, ""))
+    r = asyncio.run(feedup_photo.resolve(o))
+    assert r["pick"]["name"] == "Feed Up - Алфраганус" and r["by"] == "kod"
+    rows = feedup_photo.saved_names()
+    assert any(x["by"] == "nom" and x["key"] == "альфраганус" for x in rows)
+    assert database.chain_store_delete(feedup_photo.name_key("Альфраганус"))
+
+
+def test_find_full_name_unknown(monkeypatch):
+    _agents(monkeypatch, ["Feed Up - Малика"])
+    agent, cands = asyncio.run(feedup_photo.find_full_name("Feed Up - Марс"))
+    assert agent is None

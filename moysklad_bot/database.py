@@ -659,6 +659,19 @@ def chain_store_set(store_key: str, agent_id: str, agent_name: str) -> None:
         )
 
 
+def chain_store_prefixed(prefix: str) -> list[dict]:
+    """store_key shu prefiks bilan boshlanadigan yozuvlar (masalan Feed Up filiallari: «feedup:»)."""
+    with _conn() as conn:
+        rows = conn.execute("SELECT * FROM chain_store WHERE store_key LIKE ? ORDER BY store_key",
+                            (prefix.replace("%", "") + "%",)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def chain_store_delete(store_key: str) -> bool:
+    with _conn() as conn:
+        return conn.execute("DELETE FROM chain_store WHERE store_key = ?", (store_key,)).rowcount > 0
+
+
 _CHAIN_FIELDS = ("store_key", "store_name", "status", "ms_order_id", "ms_order_name", "demand_name", "total", "payload", "note")
 
 
