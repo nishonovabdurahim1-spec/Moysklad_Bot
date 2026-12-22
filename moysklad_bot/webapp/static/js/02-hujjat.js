@@ -58,10 +58,7 @@ function feedView() {
   const F = S.fu, R = F.res;
   let recent = []; try { recent = JSON.parse(localStorage.getItem("fu_recent") || "[]"); } catch (_) {}
   const out = [
-    el("div", {style: "display:flex;align-items:center;gap:8px;margin:0 0 10px"},
-      backBtn(() => { F.open = false; render(); }, {style: "margin:0"}),
-      el("div", {style: "font-weight:800;font-size:18px"}, "🍦 Feed Up"),
-      el("div", {class: "hint", style: "margin-left:auto"}, "Vertuno · Перечисление · Договор")),
+    viewHead(() => { F.open = false; render(); }, "🍦 Feed Up", "Vertuno · Перечисление · Договор"),
     el("div", {class: "card"},
       el("textarea", {rows: 3, "data-k": "futext", placeholder: "09 Корасу 2   (filial + uп soni)\nHar qatorga bittadan", style: "width:100%;box-sizing:border-box",
         oninput: e => { F.text = e.target.value; F.tok++; fuCheck(); }}, F.text),

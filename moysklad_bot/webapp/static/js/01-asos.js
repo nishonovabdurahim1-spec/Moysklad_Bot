@@ -62,6 +62,12 @@ function icon(name, cls) {
 // «Orqaga» tugmasi hamma sahifada bir xil: rangli doirada strelka va yozuv
 const backBtn = (onclick, extra) => el("button", Object.assign({class: "ghost bk", onclick}, extra || {}), el("span", {class: "ar"}, icon("back")), "Orqaga");
 // Ikonka + matn (emoji o'rniga): sozlamalar, sarlavhalar
+// Bo'lim sarlavhasi: «Orqaga» + nom (bir qatorda, uzilmaydi) va ostida kichik izoh — tor telefon ekranida ham chiroyli
+const viewHead = (onBack, title, sub) => el("div", {style: "display:flex;align-items:center;gap:10px;margin:0 0 10px;min-width:0"},
+  onBack ? backBtn(onBack, {style: "margin:0;flex:none"}) : null,
+  el("div", {style: "min-width:0;flex:1"},
+    el("div", {style: "font-weight:800;font-size:18px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"}, title),
+    sub ? el("div", {class: "hint", style: "margin:2px 0 0;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"}, sub) : null));
 const lbl = (name, text) => el("span", {class: "lbl"}, icon(name, "sm"), text);
 // Rasm yo'q mahsulotlar foni — tanlangan mavzu ranglaridan
 const PASTELS = ["linear-gradient(145deg,color-mix(in srgb,var(--coral) 18%,#fff),color-mix(in srgb,var(--coral) 38%,#fff))",

@@ -163,10 +163,7 @@ function mkStores(D) {
 function makroView() {
   const M = S.mk, D = M.data;
   const head = [
-    el("div", {style: "display:flex;align-items:center;gap:8px;margin:0 0 10px"},
-      backBtn(() => { M.open = false; M.edit = null; render(); }, {style: "margin:0"}),
-      el("div", {style: "font-weight:800;font-size:18px"}, "🛒 Makro"),
-      el("div", {class: "hint", style: "margin-left:auto"}, "filial va mahsulotlar")),
+    viewHead(() => { M.open = false; M.edit = null; render(); }, "🛒 Makro", "filial va mahsulotlar"),
     el("div", {class: "seg", style: "margin-bottom:10px"},
       el("button", {class: M.tab === "prod" ? "on" : "", onclick: () => { M.tab = "prod"; M.edit = null; render(); }}, "📦 Mahsulotlar" + (D && D.pending.length ? " · " + D.pending.length : "")),
       el("button", {class: M.tab === "store" ? "on" : "", onclick: () => { M.tab = "store"; M.edit = null; render(); }}, "🏪 Filiallar" + (D && D.pending_stores.length ? " · " + D.pending_stores.length : "")))];
