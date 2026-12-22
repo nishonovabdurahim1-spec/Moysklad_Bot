@@ -238,3 +238,69 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApiTests(unittest.IsolatedAsyncioTestCase):
+    """Mini App «Makro» bo'limi: ko'rish, filial/artikul o'rgatish, takliflarni tasdiqlash, qayta urinish; ishchiga yopiq."""
+    TOKEN = "123:secret-token"
+
+    def setUp(self):
+        self.fake = MakroFake()
+        self.addCleanup(install(self.fake))
+        chain_orders.clear_cache()
+        makro_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products", "announced_orders"):
+                c.execute(f"DELETE FROM {t}")
+
+    async def _client(self):
+        from aiohttp.test_utils import TestClient, TestServer
+
+        from webapp import api as wapi
+        client = TestClient(TestServer(wapi.create_app(bot_token=self.TOKEN, admin_ids={1}, worker_ids={2})))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        return client
+
+    def _h(self, uid=1):
+        from tests.helpers import make_init_data
+        return {"Authorization": "tma " + make_init_data(self.TOKEN, user_id=uid)}
+
+    async def test_teach_and_retry(self):
+        orders = chain_orders.parse_any(sample())
+        o = orders[0]
+        o.store = "M999 НОВЫЙ"
+        await chain_orders.import_order(o)                       # filial noma'lum -> kutadi
+        c = await self._client()
+        r = await c.get("/api/makro", headers=self._h())
+        d = await r.json()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(len(d["agents"]), 10)
+        self.assertEqual(d["pending_stores"], [{"code": "M999", "store": "M999 НОВЫЙ"}])
+        self.assertEqual(len(d["pending"]), 4)
+        self.assertEqual(len(d["orders"]), 1)
+        r = await c.post("/api/makro/store", json={"code": "m999", "agent_id": "a6"}, headers=self._h())
+        self.assertEqual((await r.json())["agent_name"], "Макро - Экопарк")
+        r = await c.post("/api/makro/accept", json={}, headers=self._h())
+        saved = {x["art"] for x in (await r.json())["saved"]}
+        self.assertIn("1000121916", saved)
+        for art in {"1000121909", "1000121916", "1000121933", "1000121937"} - saved:
+            r = await c.post("/api/makro/product", json={"art": art, "product_id": f"p{art}"}, headers=self._h())
+            self.assertEqual(r.status, 200)
+        d = await (await c.get("/api/makro", headers=self._h())).json()
+        self.assertEqual((d["pending"], d["pending_stores"]), ([], []))
+        self.assertEqual(len(d["products"]), 4)
+        r = await c.post("/api/makro/retry", json={}, headers=self._h())
+        res = (await r.json())["results"]
+        self.assertEqual([x["status"] for x in res], ["shipped"])
+        r = await c.post("/api/makro/product", json={"art": "1000121909", "product_id": ""}, headers=self._h())
+        self.assertEqual(r.status, 200)
+        self.assertIsNone(database.chain_product_get("makro:1000121909"))
+
+    async def test_worker_forbidden_and_bad_input(self):
+        c = await self._client()
+        self.assertEqual((await c.get("/api/makro", headers=self._h(2))).status, 403)
+        r = await c.post("/api/makro/store", json={"code": "xx", "agent_id": "a1"}, headers=self._h())
+        self.assertEqual(r.status, 400)
+        r = await c.post("/api/makro/product", json={"art": "1000121909", "product_id": "nope"}, headers=self._h())
+        self.assertEqual(r.status, 400)

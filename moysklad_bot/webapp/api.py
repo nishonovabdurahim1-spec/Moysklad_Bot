@@ -788,4 +788,6 @@ def create_app(bot_token: str | None = None, admin_ids: set[int] | None = None, 
     register_ship(app)
     from .vanna_api import register as register_vanna
     register_vanna(app)
+    from .makro_api import register as register_makro
+    register_makro(app)
     return app

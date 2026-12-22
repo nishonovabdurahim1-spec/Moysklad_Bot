@@ -153,6 +153,7 @@ const S = {
   vl: {open: false, tab: "new", branch: "", agentId: "", text: "", date: "", res: null, busy: false, picks: {}, groups: {}, rid: uuid(), tok: 0, log: [],
        list: null, branches: [], q: "", flt: "all", bq: "", bflt: "all", sel: null, found: [], chk: null, checking: false, err: null, bsel: null},   // Viloyat nakladnoylari
   fu: {open: false, text: "", res: null, busy: false, picks: {}, rids: {}, log: [], tok: 0, all: false, names: null, q: ""},   // Feed Up tezkor zakaz
+  mk: {open: false, tab: "prod", data: null, err: null, busy: false, loading: false, edit: null, q: "", found: [], newArt: "", newName: "", newCode: "", newAgent: "", res: null},   // Makro: filial va artikullarni o'rgatish
   sobran: false, orgAuto: false, orgSaved: null,    // zakaz: «Darhol Собран» belgisi, tashkilot avtomatik tanlandimi
   zv: "ship",         // «Zakaz» bo'limi: ship = yangi zakazlar, dem = otgruzkalar, all = hamma buyurtmalar
   od: null,           // ochiq buyurtma tafsiloti
@@ -198,7 +199,7 @@ const total = () => S.cart.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i
 
 /* ---------- ko'rinish ---------- */
 function goTab(key) {
-  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.vl.open = S.role === "worker" && key === "doc";
+  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.mk.open = false; S.vl.open = S.role === "worker" && key === "doc";
   if (key === "hist") resetHistory();
   if (key === "ord") { if (S.ship.rows) loadShip(true); else resetShip(); resetOrd(); }   // eski ro'yxat darrov ko'rinadi, yangisi fonda keladi
   if (key === "cust") resetCust();
@@ -211,7 +212,7 @@ function render() {
   const focus = keep && keep.dataset && keep.dataset.k;
   const pos = focus ? keep.selectionStart : null;
   const actions = S.role !== "worker" && S.tab === "ord" && S.od && S.od.det && !S.od.editing && !S.od.edit && S.od.det.actions.length ? S.od.det.actions : null;
-  const showBar = (S.tab === "doc" && !S.done && !S.fu.open && !S.vl.open) || !!actions;
+  const showBar = (S.tab === "doc" && !S.done && !S.fu.open && !S.mk.open && !S.vl.open) || !!actions;
   const view = S.tab + (S.od ? "|od" : "") + (S.cd ? "|cd" : "") + (S.tab === "vn" ? (S.vn.add ? "|add" : S.vn.cafe ? "|" + S.vn.cafe.id : "") : "");
   const entering = S.shown !== view; S.shown = view;     // animatsiya faqat bo'lim almashganda
   const sy = window.scrollY;                          // qayta chizganda sahifa yuqoriga sakramasin
@@ -262,6 +263,7 @@ function backAction() {          // hozirgi ko'rinishdan bir qadam orqaga qaytis
   if (S.tab === "vn" && S.vn.add) return () => { S.vn.add = null; render(); };
   if (S.tab === "vn" && S.vn.cafe) return vnClose;
   if (S.fu && S.fu.open) return () => { S.fu.open = false; render(); };
+  if (S.mk && S.mk.open) return () => { S.mk.open = false; S.mk.edit = null; render(); };
   if (S.vl && S.vl.open && S.role !== "worker") return () => { S.vl.open = false; render(); };
   return null;
 }
@@ -375,10 +377,11 @@ function docView() {
         S.done.direction === "customerorder" ? "➕ Yana zakaz" : "➕ Yangi hujjat"));
   }
   if (S.fu.open) return feedView();
+  if (S.mk.open) return makroView();
   if (S.vl.open) return vilView();
   const p = pay();
   return [
-    el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.vl.open = true; applyOrgRule(); if (S.vl.list === null) vlLoad(); render(); window.scrollTo(0, 0); }}, "🚚 Viloyat nakladnoylari"),
+    el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.mk.open = true; S.mk.data = null; S.mk.err = null; S.mk.res = null; render(); window.scrollTo(0, 0); }}, "🛒 Makro: filial va mahsulotlar"),
     el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.fu.open = true; applyOrgRule(); render(); window.scrollTo(0, 0); }}, "🍦 Feed Up tezkor zakaz"),
     el("div", {class: "seg2", role: "tablist"}, Object.entries(DIR_META).map(([k, m]) =>
       el("button", {class: S.dir === k ? "on" : "", role: "tab", "aria-selected": String(S.dir === k), onclick: () => {
