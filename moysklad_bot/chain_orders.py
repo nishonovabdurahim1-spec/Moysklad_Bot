@@ -465,6 +465,7 @@ async def import_order(order: ChainOrder, auto_ship: bool | None = None) -> Resu
             import makro_orders
             res.makro = makro_orders.is_makro(order)
             if res.makro:
+                makro_orders.remember(order)                    # yangi artikul/filial bot bazasida saqlanadi
                 cp = await makro_orders.resolve_counterparty(order)
                 if cp is None:
                     res.status = NEED_STORE
@@ -513,6 +514,8 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
     priced, no_prod, no_price = [], [], []
     for it in order.items:
         prod = await (makro_orders.resolve_product(it) if makro else resolve_product(it))
+        if makro:
+            res.notes += [f"🤖 bot o'zi bog'ladi: {n}" for n in makro_orders.take_auto_notes()]
         if prod is None:
             no_prod.append(f"{it.name.strip('_ ')} ({it.barcode or it.sku})")
             continue
@@ -732,8 +735,10 @@ def format_result(r: Result) -> str:
         body = "\n".join(f"  • {_e(x['name'])} — {_n(x['qty'])} × {_n(x['price'])}" for x in r.lines)
         done = (f"Zakaz №{_e(r.ms_order)} ochildi va otgruzka №{_e(r.demand)} yaratildi" if r.ms_order
                 else f"Otgruzka №{_e(r.demand)} yaratildi")
+        auto = [x for x in r.notes if x.startswith("🤖")]
         return (f"{head}\n\n✅ <b>{done}</b>\n"
-                + (f"{body}\n" if body else "") + f"💰 Jami: <b>{_n(r.total)} so'm</b>")
+                + (f"{body}\n" if body else "") + f"💰 Jami: <b>{_n(r.total)} so'm</b>"
+                + ("\n\n" + "\n".join(_e(x) for x in auto) + "\nNoto'g'ri bo'lsa: Mini App → Makro → Mahsulotlar." if auto else ""))
     if r.status == ORDERED:
         return (f"{head}\n\n🟡 Zakaz №{_e(r.ms_order)} ochildi, lekin <b>otgruzka yaratilmadi</b>"
                 + (f":\n⚠️ {_e(r.error)}" if r.error else ".")
@@ -781,7 +786,9 @@ def format_summary(results: list[Result], title: str = "🔁 <b>Qayta urinish:</
         head += f", {len(dup)} ta avval qayta ishlangan"
     lines = [head]
     for r in done:
-        lines.append(f"  ✅ №{_e(r.order_no)} — {_e(r.store)} → otgruzka №{_e(r.demand)} ({_n(r.total)} so'm)")
+        auto = sum(1 for x in r.notes if x.startswith("🤖"))
+        lines.append(f"  ✅ №{_e(r.order_no)} — {_e(r.store)} → otgruzka №{_e(r.demand)} ({_n(r.total)} so'm)"
+                     + (f" · 🤖 {auto} ta artikulni bot o'zi bog'ladi" if auto else ""))
     for r in dup:
         lines.append(f"  ♻️ №{_e(r.order_no)} — {_e(r.store)}: avval qayta ishlangan")
     for r in left:

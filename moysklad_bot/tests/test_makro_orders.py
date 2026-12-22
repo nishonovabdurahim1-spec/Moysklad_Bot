@@ -164,7 +164,13 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         for art, name in PRODUCTS.items():
             makro_orders.set_product(art, f"p{art}", name)
 
+    def _ambiguous(self):
+        """Har mahsulotdan ikkita bir xil nomli — bot o'zi tanlay olmaydi, siz tasdiqlaysiz."""
+        for pid, row in list(self.fake.products.items()):
+            self.fake.products[pid + "b"] = product(pid + "b", row["name"])
+
     async def test_products_need_confirmation_first(self):
+        self._ambiguous()
         r = await chain_orders.import_order(self.orders[0])
         self.assertEqual((r.status, r.makro, r.counterparty), (chain_orders.NEED_PRODUCTS, True, "Макро - Чиланзар"))
         self.assertEqual(len(r.missing_products), 4)
@@ -174,12 +180,35 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(database.chain_store_get("makro:M007")["agent_name"], "Макро - Чиланзар")   # filial eslab qolindi
 
     async def test_suggestions_and_unmapped_list(self):
+        self._ambiguous()
         await chain_orders.import_order(self.orders[2])
         items = makro_orders.unmapped_items()
         self.assertEqual(len(items), 5)
         yag = next(i for i in items if i.sku == "1000121914")
         cands = await makro_orders.candidates(yag)
-        self.assertEqual(makro_orders.best(cands)["name"], "Ice cream Ягода 120мл")
+        self.assertEqual(cands[0]["name"], "Ice cream Ягода 120мл")
+        self.assertIsNone(makro_orders.best(cands))                         # ikkita bir xil — o'zi tanlamaydi
+
+    async def test_confident_products_link_themselves_and_ship(self):
+        r = await chain_orders.import_order(self.orders[0])
+        self.assertEqual(r.status, chain_orders.SHIPPED)
+        auto = [n for n in r.notes if n.startswith("🤖")]
+        self.assertEqual(len(auto), 4)
+        self.assertIn("🤖 bot o", chain_orders.format_result(r))
+        self.assertIsNotNone(makro_orders.auto_score("1000121916"))
+        self.assertEqual(makro_orders.take_auto_notes(), [])
+
+    async def test_new_article_is_remembered_and_linked_when_product_appears(self):
+        o = self.orders[0]
+        o.items[0].sku, o.items[0].name = "1000199999", "MOROJ.YANGI TAOM ZZZ 90GR"
+        r = await chain_orders.import_order(o)
+        self.assertEqual(r.status, chain_orders.NEED_PRODUCTS)
+        self.assertEqual(makro_orders.known_articles()["1000199999"], "MOROJ.YANGI TAOM ZZZ 90GR")
+        self.assertEqual([i.sku for i in makro_orders.unmapped_items()], ["1000199999"])
+        self.fake.products["pnew"] = product("pnew", "Янги таом ZZZ 90гр")       # MoySklad'ga yangi mahsulot qo'shildi
+        self.assertEqual(await makro_orders.auto_link_pending(), ["1000199999"])
+        r = await chain_orders.retry(o.order_no)
+        self.assertEqual(r.status, chain_orders.SHIPPED)
 
     async def test_full_flow_after_confirmation(self):
         self._confirm_all()
@@ -208,12 +237,13 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_compare_view_and_overview_texts(self):
         from handlers import chain as h
+        self._ambiguous()
         await chain_orders.import_order(self.orders[2])
         text, kb = await h.compare_view()
         self.assertIn("5 ta bog'lanmagan", text)
         self.assertIn("Ice cream Ягода 120мл", text)
         datas = [b.callback_data for row in kb.inline_keyboard for b in row]
-        self.assertIn("mka", datas)
+        self.assertNotIn("mka", datas)                                     # ishonchli taklif yo'q (ikkita bir xil)
         self.assertIn("mke:1000121914", datas)
         self.assertTrue(all(len(d.encode()) <= 64 for d in datas))
         skb = await h._store_kb("M999", "1111100003")

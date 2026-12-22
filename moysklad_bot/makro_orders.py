@@ -325,7 +325,16 @@ _CYR2LAT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "�
 _UNIT = {"ml": "ml", "мл": "ml", "l": "l", "л": "l", "lt": "l", "литр": "l", "gr": "g", "g": "g", "гр": "g", "г": "g",
          "kg": "kg", "кг": "kg", "sht": "sht", "шт": "sht"}
 _STOP = {"moroj", "cono", "kono", "morojenoe", "morozhenoe", "morojnoe", "marojnoe", "muzqaymoq", "ice", "cream", "krem", "krim", "ays", "ais",
-         "sht", "dona", "x"}
+         "sht", "dona", "x", "stakan", "new", "nyu"}
+# Bir xil narsaning turli yozilishi (Makro lotincha/o'zbekcha <-> MoySklad ruscha): so'z boshi -> bitta shakl
+_SYN = ((("qaymoq", "kaymok", "slivoch", "slivk"), "slivoch"), (("kakos", "kokos"), "kokos"),
+        (("sherbet", "sorbet"), "sorbet"), (("vistash", "fistash", "pistach", "pistash"), "fistash"),
+        (("klubni",), "klubnik"), (("banan",), "banan"), (("shokol", "chokol"), "shokolad"), (("yagod",), "yagod"),
+        (("marakuy",), "marakuy"), (("lesn",), "lesn"), (("baunt", "bount"), "baunti"), (("fruit", "frut"), "frut"),
+        (("ferer",), "ferero"), (("vanil",), "vanil"), (("kivi",), "kivi"))
+_NOT_ICE = ("djem", "sirop", "smes", "kokteil", "kokteyl", "topin", "chai", "chay", "sok", "pyure", "djus", "lopatk", "stakanchik",
+            "konus", "vafl", "posipk")
+_PHRASES = (("ormon mevalari", "lesnie yagodi"), ("ormon mevasi", "lesnie yagodi"))
 _SIZE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ml|мл|lt|l|л|литр|gr|g|гр|г|kg|кг)(?![a-zа-я])", re.I)
 
 
@@ -336,7 +345,12 @@ def _translit(s: str) -> str:
 def _squash(w: str) -> str:
     """Bir xil tovushlarni yaqinlashtirish: kh->h, ks->x, ikki harf -> bitta, «y» unli oldidan."""
     w = w.replace("kh", "h").replace("ks", "x").replace("iy", "i").replace("yy", "y").replace("w", "v").replace("ph", "f")
-    return re.sub(r"(.)\1+", r"\1", w)
+    w = w.replace("ch", "\x00").replace("c", "k").replace("\x00", "ch")          # coca/calippo = koka/kalippo
+    w = re.sub(r"(.)\1+", r"\1", w)
+    for prefixes, canon in _SYN:
+        if w.startswith(prefixes):
+            return canon
+    return w
 
 
 def sizes(name: str) -> set[str]:
@@ -354,8 +368,10 @@ def sizes(name: str) -> set[str]:
 
 def words(name: str) -> list[str]:
     s = _SIZE.sub(" ", name or "")
-    s = _translit(s)
-    toks = [_squash(t) for t in re.split(r"[^a-z0-9]+", s) if t]
+    s = re.sub(r"[’'ʻ`ʼ]", "", _translit(s))
+    for a, b in _PHRASES:
+        s = s.replace(a, b)
+    toks = [_squash(t) for t in re.split(r"[^a-z0-9]+", s) if t and t not in _STOP]
     return [t for t in toks if t not in _STOP and not t.isdigit() and len(t) > 1]
 
 
@@ -363,7 +379,12 @@ def _cover(a: list[str], b: list[str]) -> float:
     if not a:
         return 0.0
     tot = sum(len(x) for x in a)
-    got = sum(len(x) * max((SequenceMatcher(None, x, y).ratio() for y in b), default=0.0) for x in a)
+    def r(x: str, y: str) -> float:
+        same = 0
+        while same < min(len(x), len(y)) and x[same] == y[same]:
+            same += 1
+        return max(SequenceMatcher(None, x, y).ratio(), 0.9 if same >= 5 else 0.0)
+    got = sum(len(x) * max((r(x, y) for y in b), default=0.0) for x in a)
     return got / tot
 
 
@@ -378,6 +399,10 @@ def similarity(makro_name: str, ms_name: str) -> float:
     score = 0.65 * _cover(wa, wb) + 0.35 * _cover(wb, wa)
     if sa and not sb:
         score -= 0.1
+        if len(wb) == 1:                             # «Клубника», «Манго» — xomashyo, muzqaymoq emas: faqat taklif
+            score = min(score, 0.6)
+    if any(w.startswith(_NOT_ICE) for w in wb):       # джем, сироп, смесь... — Makro muzqaymog'i bo'lishi mumkin emas
+        score *= 0.7
     return max(0.0, min(1.0, score))
 
 
@@ -410,9 +435,65 @@ def best(cands: list[dict]) -> dict | None:
     return cands[0]
 
 
+_AUTO_NOTES: list[str] = []
+
+
+def take_auto_notes() -> list[str]:
+    """Oxirgi zakazda bot o'zi bog'lagan artikullar (natija xabarida ko'rsatish uchun) — o'qilgach tozalanadi."""
+    out = list(_AUTO_NOTES)
+    _AUTO_NOTES.clear()
+    return out
+
+
+async def auto_link(item: ChainItem, refresh: bool = False) -> dict | None:
+    """Ishonchli o'xshash (best) bo'lsa — artikulni bog'laydi, «avto» deb belgilaydi va katalog qatorini qaytaradi."""
+    if refresh:
+        await catalog(refresh=True)
+    top = best(await candidates(item))
+    if not top:
+        return None
+    art = item.sku.strip()
+    set_product(art, top["id"], top["name"], item.name)
+    database.vil_meta_set(f"makro_auto:{art}", str(top["score"]))
+    _AUTO_NOTES.append(f"{art} {item.name} → {top['name']} ({round(top['score'] * 100)}%)")
+    logger.info("Makro artikuli o'zi bog'landi: %s %s -> %s (%.2f)", art, item.name, top["name"], top["score"])
+    return top
+
+
+def remember(order: ChainOrder) -> None:
+    """Makro faylidan kelgan har bir artikul va filial bot bazasida saqlanadi (keyin Mini App'da ko'rinadi, o'zi bog'lanadi)."""
+    for it in order.items:
+        art = it.sku.strip()
+        if art and it.name and database.vil_meta_get(f"makro_known:{art}") != it.name:
+            database.vil_meta_set(f"makro_known:{art}", it.name[:200])
+    code = store_code(order.store)
+    if code and not database.vil_meta_get(f"makro_seen_store:{code}"):
+        database.vil_meta_set(f"makro_seen_store:{code}", order.store[:100])
+
+
+def known_articles() -> dict[str, str]:
+    """Bot biladigan hamma Makro artikullari {artikul: Makro nomi}: oldingi fayllardan (SEED) + keyin kelganlari."""
+    out = dict(SEED_ARTICLES)
+    pre = "makro_known:"
+    out.update({k[len(pre):]: v for k, v in database.vil_meta_prefixed(pre).items()})
+    return out
+
+
+async def auto_link_pending(refresh: bool = True) -> list[str]:
+    """Bog'lanmagan ma'lum artikullarni katalogdan (yangi qo'shilgan mahsulotlar ham) qayta qidiradi; ishonchlisini bog'laydi."""
+    if refresh:
+        await catalog(refresh=True)
+    done = []
+    for it in unmapped_items():
+        if await auto_link(it):
+            done.append(it.sku)
+    take_auto_notes()
+    return done
+
+
 async def resolve_product(item: ChainItem) -> dict | None:
-    """Faqat TASDIQLANGAN moslik (chain_products «makro:<artikul>») yoki MoySklad'da artikuli/kodi Makro artikuliga teng YAGONA
-    mahsulot. Nom bo'yicha o'xshashlik bu yerda ishlatilmaydi — u faqat taklif (tasdiqlash kerak)."""
+    """Tasdiqlangan/eslab qolingan moslik (chain_products «makro:<artikul>») -> MoySklad'da artikuli/kodi Makro artikuliga teng
+    YAGONA mahsulot -> katalogdan ishonchli o'xshashi (auto_link, «avto» belgisi bilan). Bo'lmasa None (siz tanlaysiz)."""
     key = PRODUCT_PREFIX + item.sku.strip()
     saved = database.chain_product_get(key)
     if saved:
@@ -430,7 +511,16 @@ async def resolve_product(item: ChainItem) -> dict | None:
         if len(hit) == 1:
             database.chain_product_set(key, api.entity_id(hit[0]), hit[0].get("name") or "")
             return hit[0]
-    return None
+    top = await auto_link(item)
+    if top is None:
+        top = await auto_link(item, refresh=True)               # MoySklad'ga yangi mahsulot qo'shilgan bo'lishi mumkin
+    if top is None:
+        return None
+    try:
+        return await api._request("GET", f"/entity/product/{top['id']}")
+    except api.MoySkladNotFound:
+        database.chain_product_delete(key)
+        return None
 
 
 def set_product(art: str, product_id: str, product_name: str, makro_name: str = "") -> None:
@@ -494,7 +584,7 @@ def unmapped_items(orders: list[ChainOrder] | None = None) -> list[ChainItem]:
             if art and art not in seen and not database.chain_product_get(PRODUCT_PREFIX + art):
                 seen[art] = it
     if orders is None:
-        for art, name in SEED_ARTICLES.items():
+        for art, name in known_articles().items():
             if art not in seen and not database.chain_product_get(PRODUCT_PREFIX + art):
                 seen[art] = ChainItem(sku=art, name=name, unit="ШТ", qty=0, file_price=0, barcode="")
     return list(seen.values())
@@ -517,8 +607,9 @@ def item_by_art(art: str) -> ChainItem | None:
         for it in o.items:
             if it.sku.strip() == art:
                 return it
-    if art in SEED_ARTICLES:
-        return ChainItem(sku=art, name=SEED_ARTICLES[art], unit="ШТ", qty=0, file_price=0, barcode="")
+    name = known_articles().get(art)
+    if name:
+        return ChainItem(sku=art, name=name, unit="ШТ", qty=0, file_price=0, barcode="")
     return None
 
 
@@ -540,7 +631,7 @@ def org_keywords() -> list[str]:
 # ----------------------------------------------------------------------
 # Oldingi Makro fayllaridan ma'lum filiallar va artikullar (2026-yil iyul–dekabr): bot birinchi ishga tushganda o'zi o'rganadi
 # ----------------------------------------------------------------------
-SEED_VERSION = "2026-12-22"
+SEED_VERSION = "2026-12-22b"        # o'zgarsa bot yonganda seed() yana bir marta ishlaydi (faqat bo'sh joylarni to'ldiradi)
 SEED_STORES = {          # Excel kodi -> MoySklad kontragenti (aniq nom)
     "M006": "Макро - Глинка",
     "M007": "Макро - Чиланзар",
@@ -611,7 +702,7 @@ async def seed(force: bool = False) -> dict:
         else:
             rep["stores_missing"].append(f"{code} -> {name}")
     await catalog(refresh=True)
-    for art, name in SEED_ARTICLES.items():
+    for art, name in known_articles().items():
         saved = database.chain_product_get(PRODUCT_PREFIX + art)
         if saved:
             rep["kept"].append(f"{art} {name} -> {saved['product_name']}")
@@ -630,8 +721,12 @@ async def seed(force: bool = False) -> dict:
     return rep
 
 
+SYNC_EVERY = 6 * 3600                 # MoySklad katalogini qayta o'qib, bog'lanmagan artikullarni qidirish oralig'i (soniya)
+
+
 async def seed_on_start(delay: float = 30) -> None:
-    """Bot yonganda (fon vazifasi): bir marta seed() — MoySklad ishlamasa keyingi yonishda qayta urinadi."""
+    """Bot yonganda (fon vazifasi): bir marta seed(), so'ng har SYNC_EVERY da MoySklad'ga yangi qo'shilgan mahsulotlar orasidan
+    bog'lanmagan Makro artikullarini qidiradi (auto_link_pending). Xato bo'lsa — keyingi safar qayta urinadi."""
     import asyncio
     await asyncio.sleep(delay)
     try:
@@ -641,6 +736,14 @@ async def seed_on_start(delay: float = 30) -> None:
                         len(rep["stores"]), len(rep["auto"]), len(rep["ask"]))
     except Exception:
         logger.exception("Makro seed bajarilmadi (keyingi yonishda qayta urinadi)")
+    while True:
+        await asyncio.sleep(SYNC_EVERY)
+        try:
+            done = await auto_link_pending()
+            if done:
+                logger.info("Makro: yangi mahsulotlar bilan %d ta artikul o'zi bog'landi", len(done))
+        except Exception:
+            logger.exception("Makro: katalogni qayta o'qib bo'lmadi")
 
 
 if __name__ == "__main__":                      # telefonda: python3 makro_orders.py  -> hisobot (o'rgatadi, qayta ishga tushirsa ham xavfsiz)

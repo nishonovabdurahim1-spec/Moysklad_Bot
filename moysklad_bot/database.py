@@ -597,6 +597,13 @@ def vil_meta_set(k: str, v: str) -> None:
         conn.execute("INSERT INTO vil_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
 
 
+def vil_meta_prefixed(prefix: str) -> dict[str, str]:
+    """k shu prefiks bilan boshlanadigan yozuvlar {k: v} (masalan Makro'dan kelgan artikullar: «makro_known:»)."""
+    with _conn() as conn:
+        rows = conn.execute("SELECT k, v FROM vil_meta WHERE k LIKE ? ORDER BY k", (prefix.replace("%", "") + "%",)).fetchall()
+        return {r[0]: r[1] for r in rows}
+
+
 def vil_item_add_missing(alias: str, product: str, per: float, hint: str | None, grp: str = "") -> bool:
     """Lug'atda yo'q bo'lsa qo'shadi (mavjudni o'zgartirmaydi)."""
     with _conn() as conn:
