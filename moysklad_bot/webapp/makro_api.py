@@ -40,7 +40,8 @@ async def overview(request: web.Request) -> web.Response:
     except Exception:
         logger.exception("Makro: mahsulot katalogi olinmadi")
         cat_ids = None
-    products = [{**p, "missing": cat_ids is not None and p["product_id"] not in cat_ids} for p in makro_orders.products()]
+    products = [{**p, "missing": cat_ids is not None and p["product_id"] not in cat_ids, "auto": makro_orders.auto_score(p["art"])}
+                for p in makro_orders.products()]
     pending = []
     for it in makro_orders.unmapped_items():
         cands = await makro_orders.candidates(it) if cat_ids is not None else []

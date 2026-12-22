@@ -76,6 +76,7 @@ function mkProducts(D) {
   const ed = M.edit && M.edit.startsWith("L:") ? M.edit.slice(2) : null;
   out.push(el("div", {class: "card", style: "padding:12px"},
     el("div", {style: "font-weight:800"}, "📦 O'rgatilgan artikullar: " + D.products.length + " ta"),
+    D.products.some(p => p.auto) ? el("div", {class: "hint", style: "margin-top:4px"}, "🤖 belgilisini bot o'zi tanlagan — bir ko'rib chiqing.") : null,
     D.products.length ? null : el("div", {class: "hint", style: "margin-top:4px"}, "Hali yo'q. Makro faylini botga yuboring yoki pastdan qo'shing."),
     D.products.map(p => ed === p.art ? el("div", {style: "padding:8px 0"},
       el("div", {class: "hint"}, "Makro " + p.art + (p.makro_name ? " · " + p.makro_name : "")),
@@ -88,7 +89,8 @@ function mkProducts(D) {
         }}, "O'chirish"))) :
       el("div", {class: "row", style: "cursor:pointer", onclick: () => { M.edit = "L:" + p.art; M.q = ""; M.found = []; render(); }},
         el("div", {class: "grow"}, el("div", {class: "name"}, (p.missing ? "⚠️ " : "") + p.product_name),
-          el("div", {class: "sub"}, p.art + (p.makro_name ? " · " + p.makro_name : "") + (p.missing ? " · MoySklad'da yo'q" : ""))),
+          el("div", {class: "sub"}, p.art + (p.makro_name ? " · " + p.makro_name : "") + (p.missing ? " · MoySklad'da yo'q" : "")),
+          p.auto ? el("div", {class: "sub", style: "color:#d9622b"}, "🤖 bot o'zi tanladi (" + mkPct(p.auto) + ") — to'g'ri bo'lmasa bosib o'zgartiring") : null),
         el("div", {class: "end"}, "›")))));
   out.push(M.edit === "new" ? el("div", {class: "card", style: "padding:12px"},
     el("div", {style: "font-weight:800"}, "＋ Yangi artikul"),

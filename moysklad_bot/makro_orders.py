@@ -92,10 +92,16 @@ def _header_map(cells: list[str]) -> dict[str, int]:
 
 
 def find_header(rows: list[list]) -> tuple[int, dict[str, int]] | None:
-    """Makro jadvali sarlavhasi (Артикул + ДокумЗакуп + Маркет) bo'lsa — (qator, ustunlar), aks holda None."""
+    """Makro jadvali sarlavhasi bo'lsa — (qator, ustunlar), aks holda None. Ikki shakl:
+    yangi — «Маркет-КодНазвание» ustuni (M006-ТАШ..ГЛИНКА); eski (Лист1) — ikkita «З-д» ustuni: kod (WT03) va nom (Долина)."""
     for i, raw in enumerate(rows[:30]):
-        cols = _header_map([_cell(c) for c in raw])
-        if {"art", "po", "market", "qty"} <= cols.keys():
+        cells = [_cell(c) for c in raw]
+        cols = _header_map(cells)
+        if "market" not in cols:
+            plants = [j for j, c in enumerate(cells) if c.lower() == "з-д"]
+            if len(plants) >= 2:
+                cols["plant"], cols["plant_name"] = plants[0], plants[1]
+        if {"art", "po", "qty"} <= cols.keys() and ("market" in cols or "plant_name" in cols):
             return i, cols
     return None
 
@@ -110,19 +116,29 @@ def looks_like(data: bytes) -> bool:
 _LAT2CYR = str.maketrans("ABCEHKMOPTXYaceopxy", "АВСЕНКМОРТХУасеорху")
 
 
+_CODE = re.compile(r"\s*([A-Za-zА-Яа-я]{1,3})\s*(\d{1,4})(?!\d)")
+_CYR_UP = str.maketrans("АВЕКМНОРСТХУ", "ABEKMHOPCTXY")
+
+
 def store_code(market: str) -> str:
-    """«M006-ТАШ..ГЛИНКА» -> «M006» (kirillcha «М» ham lotinchaga)."""
-    m = re.match(r"\s*([MМmм])\s*0*(\d{1,4})", market or "")
-    return f"M{int(m.group(2)):03d}" if m else ""
+    """«M006-ТАШ..ГЛИНКА» -> «M006» (kirillcha «М» ham lotinchaga), eski shakl «WT03 Долина» -> «WT03». Kod yo'q bo'lsa ''."""
+    m = _CODE.match(market or "")
+    if not m:
+        return ""
+    letters = m.group(1).upper().translate(_CYR_UP)
+    if not re.fullmatch(r"[A-Z]+", letters):
+        return ""
+    return f"M{int(m.group(2)):03d}" if letters == "M" else letters + m.group(2)
 
 
 def store_title(market: str) -> str:
-    """«M006-ТАШ..ГЛИНКА» -> «ГЛИНКА», «M148-ТАШ.ОБЛ..ОЛМАЛЫК» -> «ОЛМАЛЫК», «M007-ТАШ..ТЦ ЧИЛАНЗАР» -> «ТЦ ЧИЛАНЗАР»."""
+    """«M006-ТАШ..ГЛИНКА» -> «ГЛИНКА», «M148-ТАШ.ОБЛ..ОЛМАЛЫК» -> «ОЛМАЛЫК», «M007-ТАШ..ТЦ ЧИЛАНЗАР» -> «ТЦ ЧИЛАНЗАР»,
+    «WT03 Долина» -> «Долина»."""
     s = (market or "").strip()
     if ".." in s:
         s = s.rsplit("..", 1)[1]
-    else:
-        s = re.sub(r"^\s*[MМmм]\s*\d+\s*-?\s*", "", s)
+    elif store_code(s):
+        s = _CODE.sub("", s, count=1).lstrip(" -")
     s = " ".join(s.split())
     return s.translate(_LAT2CYR) if re.search(r"[а-яА-ЯёЁ]", s) else s
 
@@ -147,7 +163,7 @@ def parse(data: bytes) -> list[ChainOrder]:
         qty = _num(get("qty"))
         if qty is None or qty <= 0:
             raise ChainParseError(f"{i}-qator: «{name or art}» miqdori noto'g'ri.")
-        market = _cell(get("market"))
+        market = _cell(get("market")) if "market" in cols else f"{_cell(get('plant'))} {_cell(get('plant_name'))}".strip()
         code = store_code(market)
         if not code:
             raise ChainParseError(f"{i}-qator: Makro filial kodi o'qilmadi («{market}»).")
@@ -419,6 +435,8 @@ async def resolve_product(item: ChainItem) -> dict | None:
 
 def set_product(art: str, product_id: str, product_name: str, makro_name: str = "") -> None:
     database.chain_product_set(PRODUCT_PREFIX + art.strip(), product_id, product_name)
+    if database.vil_meta_get(f"makro_auto:{art.strip()}"):
+        database.vil_meta_set(f"makro_auto:{art.strip()}", "")          # siz tanladingiz — endi «avto» emas
     if makro_name:
         database.vil_meta_set(f"makro_name:{art.strip()}", makro_name[:200])
 
@@ -437,7 +455,7 @@ def delete(key: str) -> str | None:
     """«M006» -> filial bog'lanishini, «1000121914» -> mahsulot mosligini o'chiradi. Nima o'chganini qaytaradi."""
     k = key.strip()
     code = store_code(k)
-    if code and re.fullmatch(r"[MМmм]\s*\d{1,4}", k):
+    if code and re.fullmatch(r"[A-Za-zА-Яа-я]{1,3}\s*\d{1,4}", k):
         return f"filial {code}" if database.chain_store_delete(STORE_PREFIX + code) else None
     if database.chain_product_get(PRODUCT_PREFIX + k):
         database.chain_product_delete(PRODUCT_PREFIX + k)
@@ -467,13 +485,18 @@ def _open_makro_orders() -> list[ChainOrder]:
 
 
 def unmapped_items(orders: list[ChainOrder] | None = None) -> list[ChainItem]:
-    """Kutayotgan Makro zakazlaridagi tasdiqlanmagan artikullar (har biri bir marta)."""
+    """Tasdiqlanmagan artikullar (har biri bir marta): kutayotgan Makro zakazlaridagilar, so'ng ma'lum artikullar ro'yxatidagilar
+    (SEED_ARTICLES — oldingi Makro fayllaridan; orders berilsa — faqat o'shalar)."""
     seen: dict[str, ChainItem] = {}
     for o in _open_makro_orders() if orders is None else orders:
         for it in o.items:
             art = it.sku.strip()
             if art and art not in seen and not database.chain_product_get(PRODUCT_PREFIX + art):
                 seen[art] = it
+    if orders is None:
+        for art, name in SEED_ARTICLES.items():
+            if art not in seen and not database.chain_product_get(PRODUCT_PREFIX + art):
+                seen[art] = ChainItem(sku=art, name=name, unit="ШТ", qty=0, file_price=0, barcode="")
     return list(seen.values())
 
 
@@ -494,6 +517,8 @@ def item_by_art(art: str) -> ChainItem | None:
         for it in o.items:
             if it.sku.strip() == art:
                 return it
+    if art in SEED_ARTICLES:
+        return ChainItem(sku=art, name=SEED_ARTICLES[art], unit="ШТ", qty=0, file_price=0, barcode="")
     return None
 
 
@@ -510,3 +535,128 @@ async def find_product_by_name(text: str) -> list[dict]:
 
 def org_keywords() -> list[str]:
     return [k.lower() for k in config.MAKRO_ORG_KEYWORDS]
+
+
+# ----------------------------------------------------------------------
+# Oldingi Makro fayllaridan ma'lum filiallar va artikullar (2026-yil iyul–dekabr): bot birinchi ishga tushganda o'zi o'rganadi
+# ----------------------------------------------------------------------
+SEED_VERSION = "2026-12-22"
+SEED_STORES = {          # Excel kodi -> MoySklad kontragenti (aniq nom)
+    "M006": "Макро - Глинка",
+    "M007": "Макро - Чиланзар",
+    "M059": "Макро - Экопарк",
+    "M061": "Макро - Ташсельмаш",
+    "M095": "Макро - Оксорой урбан",          # Excel: «ОКСАРОЙ УРБАН»
+    "M146": "Макро - Юнус Обод",              # Excel: «ЮНУСОБОД 9КВ»
+    "M148": "Макро - Олмалик",
+    "WT03": "Макро - Водий",                  # eski shakl: «WT03 Долина» (Долина = Vodiy) — taxmin, tekshiring
+}
+SEED_ARTICLES = {        # Makro artikuli -> Makro nomi (MoySklad mahsuloti bot katalogidan o'xshashi bo'yicha topiladi)
+    "1000121906": "MOROJ.ESKIMO SHOKOLAD 50GR",
+    "1000121907": "MOROJ.ESKIMO MANGO 50GR",
+    "1000121908": "MOROJ.SHERBET KAKOS 38GR",
+    "1000121909": "MOROJ.SHERBET MANGO 400GR",
+    "1000121913": "MOROJ.DUBAI VISTASHKA MONDO 110GR",
+    "1000121914": "MOROJ.ICE CREAM YAGODA 120ML",
+    "1000121915": "MOROJ.ICE CREAM SHOKOLAD 120ML",
+    "1000121916": "MOROJ.ICE CREAM KLUBNICHNIY 120ML",
+    "1000121917": "MOROJ.ICE CREAM BANANOVIY 120ML",
+    "1000121926": "MOROJ.ESKIMO MARAKUYA 50GR",
+    "1000121927": "MOROJ.ESKIMO O'RMON MEVALARI 50GR",
+    "1000121928": "MOROJ.ICE CREAM MARAKUYALI 120ML",
+    "1000121929": "MOROJ.BON BON KARTON KLUBNIKA 80GR",
+    "1000121930": "MOROJ.BON BON KARTON KIVI 80GR",
+    "1000121931": "MOROJ.BON BON KARTON BANAN 80GR",
+    "1000121932": "MOROJ.CONO SORBET FANTA CALIPPO 80GR",
+    "1000121933": "MOROJ.CONO SORBET MARAKUYA CALIPPO 80GR",
+    "1000121934": "MOROJ.CONO SORBET MANGO CALIPPO 80GR",
+    "1000121935": "MOROJ.CONO SORBET COCA COLA CALIPPO 80GR",
+    "1000121936": "MOROJ.CONO BON FISTASHKA 200GR",
+    "1000121937": "MOROJ.CONO BON FERERO ROSHE 200GR",
+    "1000121938": "MOROJ.CONO BON KLUBNIKA 200GR",
+    "1000121939": "MOROJ.CONO BON BAUNTI 200GR",
+    "1000121940": "MOROJ.CONO BON BANAN 200GR",
+    "1000121941": "MOROJ.CONO KFC QAYMOQLI 200GR",
+    "1000121942": "MOROJ.CONO KFC KLUBNIKA 200GR",
+    "1000121943": "MOROJ.CONO KFC BANAN 200GR",
+    "1000121944": "MOROJ.DUBAI CONO PISTACHIO 50GR",
+    "1000121945": "MOROJ.CONO FRUIT POP 150GR",
+}
+
+
+def auto_score(art: str) -> float | None:
+    """Bot o'zi (ishonchli taklif bo'yicha) bog'lagan artikulning o'xshashlik bali; siz tasdiqlagan/o'zgartirgan bo'lsa None."""
+    v = database.vil_meta_get(f"makro_auto:{art}")
+    try:
+        return float(v) if v else None
+    except ValueError:
+        return None
+
+
+async def seed(force: bool = False) -> dict:
+    """Ma'lum filial kodlari va artikullarni o'rgatadi — faqat hali BO'SH bo'lganlarini (siz o'rgatgani o'zgarmaydi).
+    Artikul: katalogdan ishonchli taklif (best) topilsa bog'lanadi va «avto» deb belgilanadi; topilmasa Mini App'da taklif bilan
+    tasdiqlashga qoladi. Bir marta ishlaydi (SEED_VERSION); force=True — qayta. -> hisobot."""
+    if not force and database.vil_meta_get("makro_seed") == SEED_VERSION:
+        return {"skipped": True}
+    rep: dict = {"stores": [], "stores_missing": [], "auto": [], "ask": [], "kept": []}
+    agents = {a["name"].strip().lower(): a for a in await makro_agents()}
+    for code, name in SEED_STORES.items():
+        if database.chain_store_get(STORE_PREFIX + code):
+            continue
+        a = agents.get(name.lower())
+        if a:
+            set_store(code, a["id"], a["name"])
+            rep["stores"].append(f"{code} -> {a['name']}")
+        else:
+            rep["stores_missing"].append(f"{code} -> {name}")
+    await catalog(refresh=True)
+    for art, name in SEED_ARTICLES.items():
+        saved = database.chain_product_get(PRODUCT_PREFIX + art)
+        if saved:
+            rep["kept"].append(f"{art} {name} -> {saved['product_name']}")
+            continue
+        item = ChainItem(sku=art, name=name, unit="ШТ", qty=0, file_price=0, barcode="")
+        cands = await candidates(item)
+        top = best(cands)
+        if top:
+            set_product(art, top["id"], top["name"], name)
+            database.vil_meta_set(f"makro_auto:{art}", str(top["score"]))
+            rep["auto"].append(f"{art} {name} -> {top['name']} ({round(top['score'] * 100)}%)")
+        else:
+            hint = f"{cands[0]['name']} ({round(cands[0]['score'] * 100)}%)" if cands else "o'xshashi yo'q"
+            rep["ask"].append(f"{art} {name} -> ? ehtimol: {hint}")
+    database.vil_meta_set("makro_seed", SEED_VERSION)
+    return rep
+
+
+async def seed_on_start(delay: float = 30) -> None:
+    """Bot yonganda (fon vazifasi): bir marta seed() — MoySklad ishlamasa keyingi yonishda qayta urinadi."""
+    import asyncio
+    await asyncio.sleep(delay)
+    try:
+        rep = await seed()
+        if not rep.get("skipped"):
+            logger.info("Makro o'rgatildi: filial %d, avto artikul %d, tasdiqlash kerak %d",
+                        len(rep["stores"]), len(rep["auto"]), len(rep["ask"]))
+    except Exception:
+        logger.exception("Makro seed bajarilmadi (keyingi yonishda qayta urinadi)")
+
+
+if __name__ == "__main__":                      # telefonda: python3 makro_orders.py  -> hisobot (o'rgatadi, qayta ishga tushirsa ham xavfsiz)
+    import asyncio
+
+    async def _main() -> None:
+        database.init_db()
+        try:
+            rep = await seed(force=True)
+        finally:
+            await api.close_session()
+        for k, title in (("stores", "Filiallar bog'landi"), ("stores_missing", "MoySklad'da topilmagan kontragentlar"),
+                         ("auto", "Artikullar avtomatik bog'landi (tekshirib qo'ying)"), ("ask", "Tasdiqlash kerak (Mini App > Makro)"),
+                         ("kept", "Avval o'rgatilgan (o'zgarmadi)")):
+            print(f"\n== {title}: {len(rep.get(k, []))}")
+            for line in rep.get(k, []):
+                print("  " + line)
+
+    asyncio.run(_main())

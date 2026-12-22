@@ -151,6 +151,8 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.fake = MakroFake()
         self.addCleanup(install(self.fake))
+        seed, makro_orders.SEED_ARTICLES = makro_orders.SEED_ARTICLES, {}        # ma'lum artikullar ro'yxatisiz (alohida test bor)
+        self.addCleanup(setattr, makro_orders, "SEED_ARTICLES", seed)
         chain_orders.clear_cache()
         makro_orders.clear_cache()
         with database._conn() as c:
@@ -247,6 +249,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.fake = MakroFake()
         self.addCleanup(install(self.fake))
+        seed, makro_orders.SEED_ARTICLES = makro_orders.SEED_ARTICLES, {}        # ma'lum artikullar ro'yxatisiz (alohida test bor)
+        self.addCleanup(setattr, makro_orders, "SEED_ARTICLES", seed)
         chain_orders.clear_cache()
         makro_orders.clear_cache()
         with database._conn() as c:
@@ -312,6 +316,8 @@ class StoreNameTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.fake = MakroFake()
         self.addCleanup(install(self.fake))
+        seed, makro_orders.SEED_ARTICLES = makro_orders.SEED_ARTICLES, {}        # ma'lum artikullar ro'yxatisiz (alohida test bor)
+        self.addCleanup(setattr, makro_orders, "SEED_ARTICLES", seed)
         makro_orders.clear_cache()
         with database._conn() as c:
             for t in ("chain_orders", "chain_store", "chain_products"):
@@ -334,3 +340,60 @@ class StoreNameTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(makro_orders.delete("БОЧКА ЯНГИ"), "filial nomi БОЧКА ЯНГИ")
         with self.assertRaises(ValueError):
             makro_orders.teach_store("  ", "a9", "Макро - Бочка")
+
+
+OLD_LAYOUT = [
+    ["ДатаСоздан", "З-д", "З-д", "Номер поставки", "Артикул", "Наименование", "Цена нетто", "Кол-во в поставке", "БЕИ",
+     "Д/поставки", "День поставки", "ДокумЗакуп", "Поставщик", "Номер счета поставщика", "Договор", "Наш знак", "Создал",
+     "Статус", "Ответственный менеджер"],
+    ["2026-09-29", "WT03", "Долина", 900001, 1000121906, "MOROJ.ESKIMO SHOKOLAD 50GR", 1000.5, 30.0, "ШТ", "2026-09-30",
+     "Среда", 1111100900, 10000001, "OOO VERTUNO", 2000000001, "X", "Y", "OOO VERTUNO-2000000001", "Z"],
+    ["2026-09-29", "WT03", "Долина", 900001, 1000121907, "MOROJ.ESKIMO MANGO 50GR", 1000.5, 30.0, "ШТ", "2026-09-30",
+     "Среда", 1111100900, 10000001, "OOO VERTUNO", 2000000001, "X", "Y", "OOO VERTUNO-2000000001", "Z"],
+]
+
+
+class SeedAndOldLayoutTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fake = MakroFake()
+        self.addCleanup(install(self.fake))
+        makro_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products"):
+                c.execute(f"DELETE FROM {t}")
+            c.execute("DELETE FROM vil_meta WHERE k LIKE 'makro%'")
+
+    def test_old_layout_with_two_plant_columns(self):
+        import io
+
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Лист1"
+        for r in OLD_LAYOUT:
+            ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        orders = chain_orders.parse_any(buf.getvalue())
+        self.assertEqual(len(orders), 1)
+        o = orders[0]
+        self.assertEqual((o.order_no, o.store, o.delivery_date, o.company), ("1111100900", "WT03 Долина", "2026-09-30", "Макро"))
+        self.assertEqual([(i.sku, i.qty) for i in o.items], [("1000121906", 30), ("1000121907", 30)])
+        self.assertEqual(makro_orders.store_code(o.store), "WT03")
+
+    async def test_seed_maps_known_stores_and_confident_articles_once(self):
+        rep = await makro_orders.seed()
+        self.assertIn("M095 -> Макро - Оксорой урбан", rep["stores"])
+        self.assertIn("WT03 -> Макро - Водий", rep["stores"])
+        self.assertEqual(database.chain_store_get("makro:M146")["agent_name"], "Макро - Юнус Обод")
+        auto = {line.split()[0] for line in rep["auto"]}
+        self.assertIn("1000121914", auto)                                   # Ice cream Ягода 120мл
+        self.assertNotIn("1000121906", auto)                                # katalogda shokoladli eskimo yo'q
+        self.assertIsNotNone(makro_orders.auto_score("1000121914"))
+        self.assertIn("1000121906", {it.sku for it in makro_orders.unmapped_items()})
+        makro_orders.set_product("1000121914", "p1000121914", "Ice cream Ягода 120мл")
+        self.assertIsNone(makro_orders.auto_score("1000121914"))           # qo'lda tanlandi — endi «avto» emas
+        self.assertEqual(await makro_orders.seed(), {"skipped": True})      # ikkinchi marta ishlamaydi
+        database.chain_store_set("makro:M006", "a9", "Макро - Бочка")      # siz o'rgatganingiz o'zgarmaydi
+        await makro_orders.seed(force=True)
+        self.assertEqual(database.chain_store_get("makro:M006")["agent_name"], "Макро - Бочка")
