@@ -513,6 +513,9 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
     makro = makro_orders.is_makro(order)
     priced, no_prod, no_price = [], [], []
     for it in order.items:
+        if makro and makro_orders.is_off(it.sku):         # «Nofaol» — vaqtincha bizda yo'q: otgruzkaga qo'shilmaydi
+            res.notes.append(f"⛔ bizda yo'q (nofaol), qo'shilmadi: {it.name} — {_n(it.qty)} dona")
+            continue
         prod = await (makro_orders.resolve_product(it) if makro else resolve_product(it))
         if makro:
             res.notes += [f"🤖 bot o'zi bog'ladi: {n}" for n in makro_orders.take_auto_notes()]
@@ -521,11 +524,19 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
             continue
         price = api.price_for_type(prod, price_type)
         label = prod.get("name") or it.name
+        qty = it.qty
+        if makro:                                   # Makro — dona; MoySklad'da korobka bo'lsa korobkaga aylantiriladi
+            per = await makro_orders.unit_ratio(prod)
+            if not per:
+                no_prod.append(f"{label}: MoySklad'da korobka hisobida, 1 korobkada nechta dona — noma'lum (/quti bilan o'rgating)")
+                continue
+            qty = round(it.qty / per, 3)
+            qty = int(qty) if float(qty).is_integer() else qty
         if price is None or price <= 0:
             no_price.append(label)
             continue
-        priced.append({"product_id": api.entity_id(prod), "quantity": it.qty, "price": price,
-                       "name": label, "qty": it.qty})
+        priced.append({"product_id": api.entity_id(prod), "quantity": qty, "price": price,
+                       "name": label, "qty": qty})
     if no_prod:
         res.status, res.missing_products = NEED_PRODUCTS, no_prod
         res.error = ("Makro artikullari MoySklad mahsulotiga hali bog'lanmagan" if makro
@@ -534,6 +545,9 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
     if no_price:
         res.status, res.missing_prices = NEED_PRICES, no_price
         res.error = f"«{price_type}» narx turi bo'yicha narx yo'q"
+        return None
+    if not priced:
+        res.status, res.error = ERROR, "zakazdagi hamma mahsulot «Nofaol» — otgruzka yaratilmadi"
         return None
     res.lines = [{"name": p["name"], "qty": p["qty"], "price": p["price"], "sum": p["qty"] * p["price"]} for p in priced]
     res.total = sum(x["sum"] for x in res.lines)
@@ -569,8 +583,12 @@ async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Re
     return order_id
 
 
-def _description(order: ChainOrder) -> str:
+def _description(order: ChainOrder, short: bool = False) -> str:
+    """short=True — otgruzka izohi: Makro uchun faqat «Номер поставки» (foydalanuvchi so'radi). Zakaz izohi uzun qoladi
+    («Excel zakaz №» — autoship.is_excel_order shu bo'yicha taniydi)."""
     import makro_orders
+    if short and makro_orders.is_makro(order) and makro_orders.delivery_no(order):
+        return makro_orders.delivery_no(order)
     if makro_orders.is_makro(order):
         desc = f"Excel zakaz №{order.order_no} (Makro {order.store})"     # «Excel zakaz №» — autoship.is_excel_order uchun
         if order.order_date:
@@ -605,7 +623,7 @@ async def _create_demand(order: ChainOrder, cp: dict, priced: list[dict], res: R
         "positions": api._build_positions([{k: p[k] for k in ("product_id", "quantity", "price")} for p in priced]),
         "applicable": True,
         "state": {"meta": state_meta},
-        "description": _description(order),
+        "description": _description(order, short=True),
     }
     if payment:
         body["attributes"] = [payment]
@@ -735,7 +753,7 @@ def format_result(r: Result) -> str:
         body = "\n".join(f"  • {_e(x['name'])} — {_n(x['qty'])} × {_n(x['price'])}" for x in r.lines)
         done = (f"Zakaz №{_e(r.ms_order)} ochildi va otgruzka №{_e(r.demand)} yaratildi" if r.ms_order
                 else f"Otgruzka №{_e(r.demand)} yaratildi")
-        auto = [x for x in r.notes if x.startswith("🤖")]
+        auto = [x for x in r.notes if x.startswith(("⛔", "🤖"))]
         return (f"{head}\n\n✅ <b>{done}</b>\n"
                 + (f"{body}\n" if body else "") + f"💰 Jami: <b>{_n(r.total)} so'm</b>"
                 + ("\n\n" + "\n".join(_e(x) for x in auto) + "\nNoto'g'ri bo'lsa: Mini App → Makro → Mahsulotlar." if auto else ""))
@@ -787,8 +805,10 @@ def format_summary(results: list[Result], title: str = "🔁 <b>Qayta urinish:</
     lines = [head]
     for r in done:
         auto = sum(1 for x in r.notes if x.startswith("🤖"))
+        off = sum(1 for x in r.notes if x.startswith("⛔"))
         lines.append(f"  ✅ №{_e(r.order_no)} — {_e(r.store)} → otgruzka №{_e(r.demand)} ({_n(r.total)} so'm)"
-                     + (f" · 🤖 {auto} ta artikulni bot o'zi bog'ladi" if auto else ""))
+                     + (f" · 🤖 {auto} ta artikulni bot o'zi bog'ladi" if auto else "")
+                     + (f" · ⛔ {off} ta nofaol mahsulot qo'shilmadi" if off else ""))
     for r in dup:
         lines.append(f"  ♻️ №{_e(r.order_no)} — {_e(r.store)}: avval qayta ishlangan")
     for r in left:

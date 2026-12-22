@@ -77,6 +77,7 @@ function mkProducts(D) {
   out.push(el("div", {class: "card", style: "padding:12px"},
     el("div", {style: "font-weight:800"}, "📦 O'rgatilgan artikullar: " + D.products.length + " ta"),
     D.products.some(p => p.auto) ? el("div", {class: "hint", style: "margin-top:4px"}, "🤖 belgilisini bot o'zi tanlagan — bir ko'rib chiqing.") : null,
+    el("div", {class: "hint", style: "margin-top:4px"}, "«Nofaol» — bizda vaqtincha yo'q: Makro buyurtma qilsa otgruzkaga qo'shilmaydi, bot xabarda aytadi."),
     D.products.length ? null : el("div", {class: "hint", style: "margin-top:4px"}, "Hali yo'q. Makro faylini botga yuboring yoki pastdan qo'shing."),
     D.products.map(p => ed === p.art ? el("div", {style: "padding:8px 0"},
       el("div", {class: "hint"}, "Makro " + p.art + (p.makro_name ? " · " + p.makro_name : "")),
@@ -87,11 +88,14 @@ function mkProducts(D) {
         el("button", {class: "more", style: "margin:0;flex:1;color:var(--red,#c0392b)", onclick: async () => {
           if (await confirmAsk(p.art + " mosligi o'chirilsinmi?")) { M.edit = null; mkPost("/api/makro/product", {art: p.art, product_id: ""}, "O'chirildi"); }
         }}, "O'chirish"))) :
-      el("div", {class: "row", style: "cursor:pointer", onclick: () => { M.edit = "L:" + p.art; M.q = ""; M.found = []; render(); }},
-        el("div", {class: "grow"}, el("div", {class: "name"}, (p.missing ? "⚠️ " : "") + p.product_name),
+      el("div", {class: "row", style: "cursor:pointer" + (p.off ? ";opacity:.55" : ""), onclick: () => { M.edit = "L:" + p.art; M.q = ""; M.found = []; render(); }},
+        el("div", {class: "grow"}, el("div", {class: "name"}, (p.off ? "⛔ " : "") + (p.missing ? "⚠️ " : "") + p.product_name),
           el("div", {class: "sub"}, p.art + (p.makro_name ? " · " + p.makro_name : "") + (p.missing ? " · MoySklad'da yo'q" : "")),
           p.auto ? el("div", {class: "sub", style: "color:#d9622b"}, "🤖 bot o'zi tanladi (" + mkPct(p.auto) + ") — to'g'ri bo'lmasa bosib o'zgartiring") : null),
-        el("div", {class: "end"}, "›")))));
+        el("button", {class: "more", style: "margin:0 0 0 8px;padding:6px 10px;width:auto;font-size:13px;white-space:nowrap" + (p.off ? ";background:var(--coral);color:#fff" : ""),
+          "aria-label": p.off ? "Faol qilish" : "Nofaol qilish", disabled: M.busy,
+          onclick: e => { e.stopPropagation(); mkPost("/api/makro/active", {art: p.art, active: p.off}, p.off ? "✅ Faol: " + p.product_name : "⛔ Nofaol: " + p.product_name); }},
+          p.off ? "Faol qilish" : "Nofaol")))));
   out.push(M.edit === "new" ? el("div", {class: "card", style: "padding:12px"},
     el("div", {style: "font-weight:800"}, "＋ Yangi artikul"),
     el("input", {"data-k": "mkart", inputmode: "numeric", placeholder: "Makro artikuli (masalan 1000121914)", value: M.newArt, style: "width:100%;box-sizing:border-box;margin-top:8px",

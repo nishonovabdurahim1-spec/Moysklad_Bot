@@ -523,6 +523,39 @@ async def resolve_product(item: ChainItem) -> dict | None:
         return None
 
 
+_PER_BOX = re.compile(r"(\d+)\s*[-xх×]?\s*(?:шт|sht|dona|ta)\b", re.I)
+
+
+async def unit_ratio(product: dict) -> float | None:
+    """Makro miqdori DONA (ШТ). MoySklad'da mahsulot korobka/blok hisobida bo'lsa — 1 korobkadagi dona soni: nomidagi «(12-шт)»,
+    so'ng /quti bilan o'rgatilgani. Oddiy dona mahsulot — 1. Korobka, lekin soni noma'lum — None (otgruzka qilinmaydi)."""
+    import abarot
+    from comment_ai import _is_box_uom
+    href = ((product.get("uom") or {}).get("meta") or {}).get("href", "")
+    uom = (await abarot._uoms()).get(href.rsplit("/", 1)[-1], "") if href else ""
+    if not _is_box_uom(uom):
+        return 1.0
+    m = _PER_BOX.search(product.get("name") or "")
+    if m and int(m.group(1)) > 0:
+        return float(m.group(1))
+    return database.box_size_get(product.get("id") or api.entity_id(product))
+
+
+def is_off(art: str) -> bool:
+    """Nofaol (vaqtincha bizda yo'q) artikul: Makro buyurtma qilsa otgruzkaga qo'shilmaydi. MoySklad'ga tegilmaydi."""
+    return database.vil_meta_get(f"makro_off:{art.strip()}") == "1"
+
+
+def set_off(art: str, off: bool) -> None:
+    database.vil_meta_set(f"makro_off:{art.strip()}", "1" if off else "")
+
+
+def delivery_no(order: ChainOrder) -> str:
+    """Makro «Номер поставки» (zakaz izohidan): otgruzka izohiga faqat shu yoziladi."""
+    m = re.search(r"поставка\s+(\S+)", order.note or "")
+    return m.group(1) if m else ""
+
+
 def set_product(art: str, product_id: str, product_name: str, makro_name: str = "") -> None:
     database.chain_product_set(PRODUCT_PREFIX + art.strip(), product_id, product_name)
     if database.vil_meta_get(f"makro_auto:{art.strip()}"):
@@ -537,7 +570,7 @@ def products() -> list[dict]:
     for r in database.chain_product_prefixed(PRODUCT_PREFIX):
         art = r["code"][len(PRODUCT_PREFIX):]
         out.append({"art": art, "product_id": r["product_id"], "product_name": r["product_name"] or "",
-                    "makro_name": database.vil_meta_get(f"makro_name:{art}") or ""})
+                    "makro_name": database.vil_meta_get(f"makro_name:{art}") or "", "off": is_off(art)})
     return out
 
 

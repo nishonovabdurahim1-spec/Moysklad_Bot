@@ -99,6 +99,18 @@ async def set_product(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "art": art, "product_name": cat[pid]})
 
 
+async def set_active(request: web.Request) -> web.Response:
+    """{art, active}: «Nofaol» — bizda vaqtincha yo'q mahsulot otgruzkaga qo'shilmaydi (MoySklad'ga tegilmaydi)."""
+    body = await _json(request)
+    art = str(body.get("art") or "").strip()
+    if not art.isdigit():
+        return _err(400, "Makro artikuli noto'g'ri.")
+    active = bool(body.get("active"))
+    makro_orders.set_off(art, not active)
+    database.log(request[USER_ID], "makro_active", {"art": art, "active": active})
+    return web.json_response({"ok": True, "art": art, "active": active})
+
+
 async def accept_all(request: web.Request) -> web.Response:
     saved = []
     for it in makro_orders.unmapped_items():
@@ -134,5 +146,6 @@ def register(app: web.Application) -> None:
         web.post("/api/makro/store", set_store),
         web.post("/api/makro/product", set_product),
         web.post("/api/makro/accept", accept_all),
+        web.post("/api/makro/active", set_active),
         web.post("/api/makro/retry", retry),
     ])

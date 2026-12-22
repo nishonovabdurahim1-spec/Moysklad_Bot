@@ -391,6 +391,7 @@ async def makro_overview() -> str:
     out.append(f"\n📦 <b>Mahsulotlar</b> ({len(pr)} ta tasdiqlangan):")
     for p in pr:
         warn = " ⚠️ MoySklad'da yo'q (o'chirilgan/arxiv)" if ids is not None and p["product_id"] not in ids else ""
+        warn += " ⛔ nofaol" if p.get("off") else ""
         mk = f" {esc(_short(p['makro_name'], 40))}" if p["makro_name"] else ""
         out.append(f"  • <code>{esc(p['art'])}</code>{mk} → {esc(p['product_name'])}{warn}")
     if not pr:

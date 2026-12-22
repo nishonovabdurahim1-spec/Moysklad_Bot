@@ -215,8 +215,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         r = await chain_orders.import_order(self.orders[2])
         self.assertEqual((r.status, r.counterparty), (chain_orders.SHIPPED, "Макро - Олмалик"))
         demand = next(b for b in self.fake.posts if b.get("positions"))
-        self.assertTrue(demand["description"].startswith("Excel zakaz №1111100003 (Makro M148 ОЛМАЛЫК)"))
-        self.assertIn("2026-12-25", demand["description"])
+        self.assertEqual(demand["description"], "900005")                     # otgruzka izohi: faqat «Номер поставки»
         self.assertIn("/organization/o9", demand["organization"]["meta"]["href"])              # VERTUNO
         self.assertEqual([p["quantity"] for p in demand["positions"]], [60, 10, 12, 15, 12])
         self.assertEqual(r.total, 10000 * (60 + 10 + 12 + 15 + 12))
@@ -427,3 +426,112 @@ class SeedAndOldLayoutTests(unittest.IsolatedAsyncioTestCase):
         database.chain_store_set("makro:M006", "a9", "Макро - Бочка")      # siz o'rgatganingiz o'zgarmaydi
         await makro_orders.seed(force=True)
         self.assertEqual(database.chain_store_get("makro:M006")["agent_name"], "Макро - Бочка")
+
+
+class BoxUnitTests(unittest.IsolatedAsyncioTestCase):
+    """Makro miqdori dona; MoySklad'da «Коробка» bo'lgan mahsulot korobkaga aylantiriladi (12 dona = 1 korobka)."""
+
+    def setUp(self):
+        import abarot
+        self.fake = MakroFake()
+        self.addCleanup(install(self.fake))
+        makro_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products", "box_sizes"):
+                c.execute(f"DELETE FROM {t}")
+        old = abarot._uoms
+
+        async def uoms():
+            return {"box": "Коробка", "pc": "шт"}
+        abarot._uoms = uoms
+        self.addCleanup(setattr, abarot, "_uoms", old)
+
+    def _prod(self, pid, name, uom):
+        p = product(pid, name, price=99300)
+        p["uom"] = {"meta": {"href": f"https://x/entity/uom/{uom}"}}
+        self.fake.products[pid] = p
+        return p
+
+    async def test_box_product_quantity_is_converted(self):
+        o = chain_orders.parse_any(sample("makro_sample_text.xlsx"))[0]              # M006: 12 ШТ ICE CREAM YAGODA
+        self._prod("pbox", "Стакан 120мл. Лесные ягоды (12-шт)", "box")
+        makro_orders.set_product("1000121914", "pbox", "Стакан 120мл. Лесные ягоды (12-шт)")
+        r = await chain_orders.import_order(o)
+        self.assertEqual(r.status, chain_orders.SHIPPED)
+        demand = next(b for b in self.fake.posts if b.get("positions"))
+        self.assertEqual([p["quantity"] for p in demand["positions"]], [1])
+        self.assertEqual(r.total, 99300)
+        self.assertEqual(demand["description"], "900000")
+
+    async def test_box_without_known_size_waits(self):
+        o = chain_orders.parse_any(sample("makro_sample_text.xlsx"))[0]
+        self._prod("pbox2", "Стакан Ягода", "box")
+        makro_orders.set_product("1000121914", "pbox2", "Стакан Ягода")
+        r = await chain_orders.import_order(o)
+        self.assertEqual(r.status, chain_orders.NEED_PRODUCTS)
+        self.assertIn("korobka", r.missing_products[0])
+        database.box_size_set("pbox2", "Стакан Ягода", 12)
+        r = await chain_orders.retry(o.order_no)
+        self.assertEqual(r.status, chain_orders.SHIPPED)
+
+    async def test_piece_product_unchanged(self):
+        o = chain_orders.parse_any(sample("makro_sample_text.xlsx"))[0]
+        self._prod("ppc", "Frutty pop", "pc")
+        makro_orders.set_product("1000121914", "ppc", "Frutty pop")
+        await chain_orders.import_order(o)
+        demand = next(b for b in self.fake.posts if b.get("positions"))
+        self.assertEqual([p["quantity"] for p in demand["positions"]], [12])
+
+
+class InactiveTests(unittest.IsolatedAsyncioTestCase):
+    """«Nofaol» artikul (bizda vaqtincha yo'q) otgruzkaga qo'shilmaydi, xabarda aytiladi; qayta yoqilsa yana qo'shiladi."""
+
+    def setUp(self):
+        self.fake = MakroFake()
+        self.addCleanup(install(self.fake))
+        makro_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products"):
+                c.execute(f"DELETE FROM {t}")
+            c.execute("DELETE FROM vil_meta WHERE k LIKE 'makro_off:%'")
+        for art, name in PRODUCTS.items():
+            makro_orders.set_product(art, f"p{art}", name)
+
+    async def test_inactive_item_is_skipped_and_reported(self):
+        o = chain_orders.parse_any(sample())[0]                                  # M007: 4 ta mahsulot
+        makro_orders.set_off("1000121933", True)
+        self.assertTrue(next(p for p in makro_orders.products() if p["art"] == "1000121933")["off"])
+        r = await chain_orders.import_order(o)
+        self.assertEqual(r.status, chain_orders.SHIPPED)
+        demand = next(b for b in self.fake.posts if b.get("positions"))
+        self.assertEqual(len(demand["positions"]), 3)
+        self.assertIn("⛔ bizda yo", chain_orders.format_result(r))
+        self.assertIn("1 ta nofaol", chain_orders.format_summary([r]))
+
+    async def test_all_inactive_creates_nothing(self):
+        o = chain_orders.parse_any(sample())[1]                                  # M061: 1 ta mahsulot
+        makro_orders.set_off("1000121937", True)
+        r = await chain_orders.import_order(o)
+        self.assertEqual(r.status, chain_orders.ERROR)
+        self.assertFalse([b for b in self.fake.posts if b.get("positions")])
+        makro_orders.set_off("1000121937", False)
+        r = await chain_orders.retry(o.order_no)
+        self.assertEqual(r.status, chain_orders.SHIPPED)
+
+    async def test_api_toggle(self):
+        from aiohttp.test_utils import TestClient, TestServer
+
+        from tests.helpers import make_init_data
+        from webapp import api as wapi
+        tok = "123:secret-token"
+        client = TestClient(TestServer(wapi.create_app(bot_token=tok, admin_ids={1})))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        h = {"Authorization": "tma " + make_init_data(tok, user_id=1)}
+        r = await client.post("/api/makro/active", json={"art": "1000121914", "active": False}, headers=h)
+        self.assertEqual(r.status, 200)
+        self.assertTrue(makro_orders.is_off("1000121914"))
+        d = await (await client.get("/api/makro", headers=h)).json()
+        self.assertTrue(next(p for p in d["products"] if p["art"] == "1000121914")["off"])
+        await client.post("/api/makro/active", json={"art": "1000121914", "active": True}, headers=h)
+        self.assertFalse(makro_orders.is_off("1000121914"))
