@@ -1,0 +1,474 @@
+"""makro_orders.py — «Макро» do'konlari Excel zakazlari (SAP eksporti): bitta faylda bir nechta filial bo'lishi mumkin.
+
+Fayl ustunlari: ДатаСоздан | З-д | Маркет-КодНазвание | ДокумЗакуп | Номер поставки | Артикул | Наименование | Цена нетто |
+Кол-во в поставке | БЕИ | Д/поставки до | Поставщик | Номер счета поставщика | Договор.
+
+Qoidalar (qolgani chain_orders.import_order bilan bir xil — narx kontragent narx turidan, otgruzka, dublikat himoyasi):
+  * Har «ДокумЗакуп» (Makro zakaz raqami) — alohida zakaz/otgruzka; raqam takror kelsa qayta ochilmaydi.
+  * Filial: «M006-ТАШ..ГЛИНКА» -> kod «M006». Kod -> MoySklad kontragenti eslab qolinadi (chain_store «makro:M006»).
+    Birinchi marta: nomi «Макро - …» kontragentlardan biriga aniq mos kelsa (ГЛИНКА = Глинка, ОЛМАЛЫК = Олмалик) — o'zi bog'lanadi,
+    aks holda bot tugmalar bilan so'raydi. Makro uchun kontragent HECH QACHON avtomatik yaratilmaydi.
+  * Mahsulot: Makro «Артикул» -> MoySklad mahsuloti eslab qolinadi (chain_products «makro:1000121914»). Nomlar lotincha
+    («MOROJ.ICE CREAM YAGODA 120ML»), shuning uchun bot o'xshashini TAKLIF qiladi, lekin siz tasdiqlamaguningizcha ishlatmaydi.
+  * Tashkilot — fayldagi yetkazib beruvchi (OOO VERTUNO): MAKRO_ORG_KEYWORDS.
+
+Bu modul aiogram'ga bog'liq emas; Telegram qismi handlers/chain.py da.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import time
+from datetime import date, datetime
+from difflib import SequenceMatcher
+
+import config
+import database
+import moysklad_api as api
+from chain_orders import ChainItem, ChainOrder, ChainParseError, read_rows
+
+logger = logging.getLogger(__name__)
+
+COMPANY = "Макро"
+STORE_PREFIX = "makro:"            # chain_store kaliti: makro:M006
+PRODUCT_PREFIX = "makro:"          # chain_products kaliti: makro:1000121914
+SUGGEST_MIN = 0.55                 # shundan past o'xshashlik taklif qilinmaydi
+
+
+def is_makro(order: ChainOrder) -> bool:
+    return (order.company or "").strip() == COMPANY
+
+
+# ----------------------------------------------------------------------
+# O'qish
+# ----------------------------------------------------------------------
+_HEAD = (("датасоздан", "created"), ("з-д", "plant"), ("маркет", "market"), ("докумзакуп", "po"),
+         ("номер поставки", "delivery_no"), ("артикул", "art"), ("наименование", "name"), ("цена", "price"),
+         ("кол-во", "qty"), ("беи", "unit"), ("д/поставки", "delivery"), ("номер счета", "supplier_name"),
+         ("поставщик", "supplier"), ("договор", "contract"))
+
+
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        return v.strftime("%Y-%m-%d")
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return " ".join(str(v).replace("\xa0", " ").split())
+
+
+def _num(v) -> float | None:
+    if isinstance(v, bool) or v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(str(v).replace(" ", "").replace("\xa0", "").replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _date(v) -> str:
+    s = _cell(v)
+    m = re.search(r"(\d{4})[.\-/](\d{2})[.\-/](\d{2})", s) or None
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    m = re.search(r"(\d{2})[.\-/](\d{2})[.\-/](\d{4})", s)
+    return f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else ""
+
+
+def _header_map(cells: list[str]) -> dict[str, int]:
+    cols: dict[str, int] = {}
+    for j, c in enumerate(cells):
+        low = c.lower()
+        for prefix, key in _HEAD:
+            if low.startswith(prefix) and key not in cols:
+                cols[key] = j
+                break
+    return cols
+
+
+def find_header(rows: list[list]) -> tuple[int, dict[str, int]] | None:
+    """Makro jadvali sarlavhasi (Артикул + ДокумЗакуп + Маркет) bo'lsa — (qator, ustunlar), aks holda None."""
+    for i, raw in enumerate(rows[:30]):
+        cols = _header_map([_cell(c) for c in raw])
+        if {"art", "po", "market", "qty"} <= cols.keys():
+            return i, cols
+    return None
+
+
+def looks_like(data: bytes) -> bool:
+    try:
+        return find_header(read_rows(data)) is not None
+    except Exception:
+        return False
+
+
+_LAT2CYR = str.maketrans("ABCEHKMOPTXYaceopxy", "АВСЕНКМОРТХУасеорху")
+
+
+def store_code(market: str) -> str:
+    """«M006-ТАШ..ГЛИНКА» -> «M006» (kirillcha «М» ham lotinchaga)."""
+    m = re.match(r"\s*([MМmм])\s*0*(\d{1,4})", market or "")
+    return f"M{int(m.group(2)):03d}" if m else ""
+
+
+def store_title(market: str) -> str:
+    """«M006-ТАШ..ГЛИНКА» -> «ГЛИНКА», «M148-ТАШ.ОБЛ..ОЛМАЛЫК» -> «ОЛМАЛЫК», «M007-ТАШ..ТЦ ЧИЛАНЗАР» -> «ТЦ ЧИЛАНЗАР»."""
+    s = (market or "").strip()
+    if ".." in s:
+        s = s.rsplit("..", 1)[1]
+    else:
+        s = re.sub(r"^\s*[MМmм]\s*\d+\s*-?\s*", "", s)
+    s = " ".join(s.split())
+    return s.translate(_LAT2CYR) if re.search(r"[а-яА-ЯёЁ]", s) else s
+
+
+def parse(data: bytes) -> list[ChainOrder]:
+    """Makro faylidagi zakazlar (har ДокумЗакуп — bittadan). Makro formati bo'lmasa ChainParseError."""
+    rows = read_rows(data)
+    found = find_header(rows)
+    if not found:
+        raise ChainParseError("Makro zakaz jadvali topilmadi (Артикул / ДокумЗакуп / Маркет ustunlari kerak).")
+    head, cols = found
+    orders: dict[str, ChainOrder] = {}
+    for i, raw in enumerate(rows[head + 1:], head + 2):
+        def get(key: str, raw=raw):
+            j = cols.get(key)
+            return raw[j] if j is not None and j < len(raw) else None
+        art, name, po = _cell(get("art")), _cell(get("name")), _cell(get("po"))
+        if not art and not name:
+            continue                                            # bo'sh / «Итого» qatori
+        if not po:
+            raise ChainParseError(f"{i}-qator: «{name or art}» uchun ДокумЗакуп (zakaz raqami) yo'q.")
+        qty = _num(get("qty"))
+        if qty is None or qty <= 0:
+            raise ChainParseError(f"{i}-qator: «{name or art}» miqdori noto'g'ri.")
+        market = _cell(get("market"))
+        code = store_code(market)
+        if not code:
+            raise ChainParseError(f"{i}-qator: Makro filial kodi o'qilmadi («{market}»).")
+        o = orders.get(po)
+        if o is None:
+            supplier = " ".join(x for x in (_cell(get("supplier_name")), _cell(get("supplier"))) if x)
+            note = " · ".join(x for x in (f"поставка {_cell(get('delivery_no'))}" if _cell(get("delivery_no")) else "",
+                                          f"договор {_cell(get('contract'))}" if _cell(get("contract")) else "") if x)
+            o = orders[po] = ChainOrder(order_no=po, order_date=_date(get("created")), supplier=supplier,
+                                        delivery_date=_date(get("delivery")), company=COMPANY,
+                                        store=f"{code} {store_title(market)}".strip(), note=note)
+        elif store_code(o.store) != code:
+            raise ChainParseError(f"№{po} zakazida ikki xil filial bor ({o.store} va {market}).")
+        q = int(qty) if float(qty).is_integer() else qty
+        same = next((it for it in o.items if it.sku == art), None)
+        if same:
+            same.qty += q
+        else:
+            o.items.append(ChainItem(sku=art, name=name or art, unit=_cell(get("unit")) or "ШТ", qty=q,
+                                     file_price=_num(get("price")) or 0, barcode=""))
+    if not orders:
+        raise ChainParseError("Makro faylida mahsulot qatorlari yo'q.")
+    return list(orders.values())
+
+
+# ----------------------------------------------------------------------
+# Filial -> kontragent
+# ----------------------------------------------------------------------
+_DROP = {"таш", "тц", "обл", "г", "макро", "makro", "macro", "м", "магазин"}
+
+
+def fold(s: str | None) -> str:
+    """Taqqoslash uchun: lotincha o'xshash harflar kirillchaga, ё->е, ы->и, ортиқча so'zlar (ТАШ, ТЦ, ОБЛ, Макро) olib tashlanadi."""
+    s = (s or "").translate(_LAT2CYR).lower().replace("ё", "е").replace("ы", "и").replace("ъ", "").replace("'", "")
+    words = [w for w in re.split(r"[^\w]+", s) if w and w not in _DROP]
+    return "".join(words)
+
+
+async def makro_agents() -> list[dict]:
+    """MoySklad'dagi «Макро - …» kontragentlari: [{id, name}] (nom bo'yicha tartiblangan)."""
+    seen: dict[str, dict] = {}
+    for q in ("Макро", "Makro"):
+        for r in await api.search_counterparty(q, limit=100):
+            name = (r.get("name") or "").strip()
+            if fold(name.split("-", 1)[0]) == "" and re.match(r"(?i)\s*(макро|makro)\b", name) and not r.get("archived"):
+                seen.setdefault(api.entity_id(r), {"id": api.entity_id(r), "name": name})
+    return sorted(seen.values(), key=lambda x: x["name"])
+
+
+def match_agent(title: str, agents: list[dict]) -> dict | None:
+    """Makro filial nomi -> YAGONA aniq mos kontragent (harf farqi: ы/и, lotin/kirill, «ТЦ», «ТАШ» hisobga olinmaydi)."""
+    t = fold(title)
+    if not t:
+        return None
+    hit = [a for a in agents if fold(a["name"]) == t]
+    if len(hit) == 1:
+        return hit[0]
+    hit = [a for a in agents if len(t) >= 4 and fold(a["name"]) and (t in fold(a["name"]) or fold(a["name"]) in t)]
+    return hit[0] if len(hit) == 1 else None
+
+
+async def resolve_counterparty(order: ChainOrder) -> dict | None:
+    """{id, name, created: False, price_type} yoki None (filial hali bog'lanmagan — foydalanuvchi tanlaydi)."""
+    code = store_code(order.store)
+    saved = database.chain_store_get(STORE_PREFIX + code) if code else None
+    if saved:
+        try:
+            row = await api._request("GET", f"/entity/counterparty/{saved['agent_id']}")
+            return {"id": saved["agent_id"], "name": row.get("name") or saved["agent_name"], "created": False,
+                    "price_type": (row.get("priceType") or {}).get("name") or ""}
+        except api.MoySkladNotFound:
+            database.chain_store_delete(STORE_PREFIX + code)
+    title = order.store[len(code):].strip() if code else order.store
+    agent = match_agent(title, await makro_agents())
+    if agent is None:
+        return None
+    full = await api._request("GET", f"/entity/counterparty/{agent['id']}")
+    database.chain_store_set(STORE_PREFIX + code, agent["id"], agent["name"])
+    logger.info("Makro filiali bog'landi: %s -> %s", order.store, agent["name"])
+    return {"id": agent["id"], "name": full.get("name") or agent["name"], "created": False,
+            "price_type": (full.get("priceType") or {}).get("name") or ""}
+
+
+def set_store(code: str, agent_id: str, agent_name: str) -> None:
+    database.chain_store_set(STORE_PREFIX + code, agent_id, agent_name)
+
+
+def stores() -> list[dict]:
+    """[{code, agent_id, agent_name}]"""
+    return [{"code": r["store_key"][len(STORE_PREFIX):], "agent_id": r["agent_id"], "agent_name": r["agent_name"]}
+            for r in database.chain_store_prefixed(STORE_PREFIX)]
+
+
+# ----------------------------------------------------------------------
+# Artikul -> mahsulot
+# ----------------------------------------------------------------------
+_CATALOG: tuple[float, list[dict]] | None = None
+_CATALOG_TTL = 600
+
+
+async def catalog(refresh: bool = False) -> list[dict]:
+    """Hamma faol mahsulotlar [{id, name, article, code}] (10 daqiqa kesh; telefon xotirasi uchun faqat shu maydonlar)."""
+    global _CATALOG
+    if _CATALOG and not refresh and time.time() - _CATALOG[0] < _CATALOG_TTL:
+        return _CATALOG[1]
+    items: list[dict] = []
+    async for page in api.iter_rows("/entity/product"):
+        for r in page:
+            if r.get("archived"):
+                continue
+            items.append({"id": api.entity_id(r), "name": r.get("name") or "", "article": str(r.get("article") or ""),
+                          "code": str(r.get("code") or "")})
+    _CATALOG = (time.time(), items)
+    return items
+
+
+def clear_cache() -> None:
+    global _CATALOG
+    _CATALOG = None
+
+
+_CYR2LAT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ж": "j", "з": "z", "и": "i", "й": "y", "к": "k",
+            "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "h",
+            "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+            "қ": "k", "ғ": "g", "ў": "u", "ҳ": "h"}
+_UNIT = {"ml": "ml", "мл": "ml", "l": "l", "л": "l", "lt": "l", "литр": "l", "gr": "g", "g": "g", "гр": "g", "г": "g",
+         "kg": "kg", "кг": "kg", "sht": "sht", "шт": "sht"}
+_STOP = {"moroj", "cono", "kono", "morojenoe", "morozhenoe", "morojnoe", "marojnoe", "muzqaymoq", "ice", "cream", "krem", "krim", "ays", "ais",
+         "sht", "dona", "x"}
+_SIZE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ml|мл|lt|l|л|литр|gr|g|гр|г|kg|кг)(?![a-zа-я])", re.I)
+
+
+def _translit(s: str) -> str:
+    return "".join(_CYR2LAT.get(ch, ch) for ch in s.lower().replace("ё", "е"))
+
+
+def _squash(w: str) -> str:
+    """Bir xil tovushlarni yaqinlashtirish: kh->h, ks->x, ikki harf -> bitta, «y» unli oldidan."""
+    w = w.replace("kh", "h").replace("ks", "x").replace("iy", "i").replace("yy", "y").replace("w", "v").replace("ph", "f")
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def sizes(name: str) -> set[str]:
+    out = set()
+    for num, unit in _SIZE.findall(name or ""):
+        n = float(num.replace(",", "."))
+        u = _UNIT.get(unit.lower(), unit.lower())
+        if u == "l":
+            n, u = n * 1000, "ml"
+        if u == "kg":
+            n, u = n * 1000, "g"
+        out.add(f"{n:g}{u}")
+    return out
+
+
+def words(name: str) -> list[str]:
+    s = _SIZE.sub(" ", name or "")
+    s = _translit(s)
+    toks = [_squash(t) for t in re.split(r"[^a-z0-9]+", s) if t]
+    return [t for t in toks if t not in _STOP and not t.isdigit() and len(t) > 1]
+
+
+def _cover(a: list[str], b: list[str]) -> float:
+    if not a:
+        return 0.0
+    tot = sum(len(x) for x in a)
+    got = sum(len(x) * max((SequenceMatcher(None, x, y).ratio() for y in b), default=0.0) for x in a)
+    return got / tot
+
+
+def similarity(makro_name: str, ms_name: str) -> float:
+    """0..1. Hajmi (120ML, 150GR) ikkalasida bo'lib, farq qilsa — 0. Nomlar transliteratsiya qilinib so'zma-so'z solishtiriladi."""
+    sa, sb = sizes(makro_name), sizes(ms_name)
+    if sa and sb and not (sa & sb):
+        return 0.0
+    wa, wb = words(makro_name), words(ms_name)
+    if not wa or not wb:
+        return 0.0
+    score = 0.65 * _cover(wa, wb) + 0.35 * _cover(wb, wa)
+    if sa and not sb:
+        score -= 0.1
+    return max(0.0, min(1.0, score))
+
+
+async def candidates(item: ChainItem, limit: int = 6) -> list[dict]:
+    """O'xshash MoySklad mahsulotlari [{id, name, score}] — eng mosi birinchi. Makro artikuli MoySklad artikuli/kodiga teng
+    bo'lsa — o'sha 1.0 ball bilan birinchi."""
+    cat = await catalog()
+    art = item.sku.strip()
+    out = []
+    for p in cat:
+        if art and art in (p["article"], p["code"]):
+            sc = 1.0
+        else:
+            sc = similarity(item.name, p["name"])
+        if sc >= SUGGEST_MIN:
+            out.append({"id": p["id"], "name": p["name"], "score": round(sc, 3)})
+    out.sort(key=lambda x: (-x["score"], x["name"]))
+    return out[:limit]
+
+
+SUGGEST_OK = 0.7                   # «Takliflarni tasdiqlash» faqat shundan yuqori va raqibidan aniq ustun bo'lsa
+
+
+def best(cands: list[dict]) -> dict | None:
+    """Ishonchli taklif: eng yuqori ball >= SUGGEST_OK va ikkinchisidan kamida 0.05 ustun."""
+    if not cands or cands[0]["score"] < SUGGEST_OK:
+        return None
+    if len(cands) > 1 and cands[0]["score"] - cands[1]["score"] < 0.05:
+        return None
+    return cands[0]
+
+
+async def resolve_product(item: ChainItem) -> dict | None:
+    """Faqat TASDIQLANGAN moslik (chain_products «makro:<artikul>») yoki MoySklad'da artikuli/kodi Makro artikuliga teng YAGONA
+    mahsulot. Nom bo'yicha o'xshashlik bu yerda ishlatilmaydi — u faqat taklif (tasdiqlash kerak)."""
+    key = PRODUCT_PREFIX + item.sku.strip()
+    saved = database.chain_product_get(key)
+    if saved:
+        try:
+            return await api._request("GET", f"/entity/product/{saved['product_id']}")
+        except api.MoySkladNotFound:
+            database.chain_product_delete(key)
+    art = item.sku.strip()
+    if art:
+        try:
+            rows = (await api._request("GET", "/entity/product", params={"search": art, "limit": 10})).get("rows", [])
+        except api.MoySkladNotFound:
+            rows = []
+        hit = [r for r in rows if art in (str(r.get("article") or ""), str(r.get("code") or ""))]
+        if len(hit) == 1:
+            database.chain_product_set(key, api.entity_id(hit[0]), hit[0].get("name") or "")
+            return hit[0]
+    return None
+
+
+def set_product(art: str, product_id: str, product_name: str, makro_name: str = "") -> None:
+    database.chain_product_set(PRODUCT_PREFIX + art.strip(), product_id, product_name)
+    if makro_name:
+        database.vil_meta_set(f"makro_name:{art.strip()}", makro_name[:200])
+
+
+def products() -> list[dict]:
+    """[{art, product_id, product_name, makro_name}]"""
+    out = []
+    for r in database.chain_product_prefixed(PRODUCT_PREFIX):
+        art = r["code"][len(PRODUCT_PREFIX):]
+        out.append({"art": art, "product_id": r["product_id"], "product_name": r["product_name"] or "",
+                    "makro_name": database.vil_meta_get(f"makro_name:{art}") or ""})
+    return out
+
+
+def delete(key: str) -> str | None:
+    """«M006» -> filial bog'lanishini, «1000121914» -> mahsulot mosligini o'chiradi. Nima o'chganini qaytaradi."""
+    k = key.strip()
+    code = store_code(k)
+    if code and re.fullmatch(r"[MМmм]\s*\d{1,4}", k):
+        return f"filial {code}" if database.chain_store_delete(STORE_PREFIX + code) else None
+    if database.chain_product_get(PRODUCT_PREFIX + k):
+        database.chain_product_delete(PRODUCT_PREFIX + k)
+        return f"artikul {k}"
+    return None
+
+
+# ----------------------------------------------------------------------
+# Kutayotgan zakazlardan: bog'lanmagan filial va mahsulotlar
+# ----------------------------------------------------------------------
+def _open_makro_orders() -> list[ChainOrder]:
+    import chain_orders
+    out = []
+    for row in database.chain_orders_list(chain_orders.RETRYABLE, limit=200):
+        if not row.get("payload"):
+            continue
+        try:
+            o = chain_orders.order_from_payload(row["payload"])
+        except Exception:
+            continue
+        if is_makro(o):
+            out.append(o)
+    return out
+
+
+def unmapped_items(orders: list[ChainOrder] | None = None) -> list[ChainItem]:
+    """Kutayotgan Makro zakazlaridagi tasdiqlanmagan artikullar (har biri bir marta)."""
+    seen: dict[str, ChainItem] = {}
+    for o in _open_makro_orders() if orders is None else orders:
+        for it in o.items:
+            art = it.sku.strip()
+            if art and art not in seen and not database.chain_product_get(PRODUCT_PREFIX + art):
+                seen[art] = it
+    return list(seen.values())
+
+
+def unmapped_stores(orders: list[ChainOrder] | None = None) -> list[str]:
+    """Kutayotgan Makro zakazlaridagi bog'lanmagan filiallar: [«M063 ЭКОПАРК», ...]."""
+    out: dict[str, str] = {}
+    for o in _open_makro_orders() if orders is None else orders:
+        code = store_code(o.store)
+        if code and code not in out and not database.chain_store_get(STORE_PREFIX + code):
+            out[code] = o.store
+    return list(out.values())
+
+
+def item_by_art(art: str) -> ChainItem | None:
+    for o in _open_makro_orders():
+        for it in o.items:
+            if it.sku.strip() == art:
+                return it
+    return None
+
+
+async def find_product_by_name(text: str) -> list[dict]:
+    """/makro_mahsulot uchun: aniq nom (registrsiz) -> o'sha; aks holda nomida shu so'zlar bor mahsulotlar (8 tagacha)."""
+    cat = await catalog()
+    t = " ".join(text.lower().replace("ё", "е").split())
+    exact = [p for p in cat if " ".join(p["name"].lower().replace("ё", "е").split()) == t]
+    if exact:
+        return exact
+    parts = t.split()
+    return [p for p in cat if all(w in p["name"].lower().replace("ё", "е") for w in parts)][:8]
+
+
+def org_keywords() -> list[str]:
+    return [k.lower() for k in config.MAKRO_ORG_KEYWORDS]

@@ -726,6 +726,14 @@ def chain_product_delete(code: str) -> None:
         conn.execute("DELETE FROM chain_products WHERE code = ?", (code,))
 
 
+def chain_product_prefixed(prefix: str) -> list[dict]:
+    """code shu prefiks bilan boshlanadigan mosliklar (masalan Makro artikullari: «makro:»)."""
+    with _conn() as conn:
+        rows = conn.execute("SELECT * FROM chain_products WHERE code LIKE ? ORDER BY product_name, code",
+                            (prefix.replace("%", "") + "%",)).fetchall()
+        return [dict(r) for r in rows]
+
+
 # ----------------------------------------------------------------------
 # Telegram guruhidagi buyurtmalar
 # ----------------------------------------------------------------------

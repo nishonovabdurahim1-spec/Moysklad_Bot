@@ -1,0 +1,240 @@
+"""Makro Excel zakazlari: o'qish (bir faylda bir nechta filial), filial -> kontragent, artikul -> mahsulot (tasdiqlash bilan),
+VERTUNO tashkiloti, otgruzka, dublikat va qayta urinish."""
+import os
+import unittest
+
+from tests.ms_fake import BASE, FakeMS, install, meta
+
+import chain_orders
+import database
+import makro_orders
+
+DATA = os.path.join(os.path.dirname(__file__), "data")
+HEAD = ["ДатаСоздан", "З-д", "Маркет-КодНазвание Статус", "ДокумЗакуп", "Номер поставки", "Артикул", "Наименование",
+        "Цена нетто", "Кол-во в поставке", "БЕИ", "Д/поставки до", "Поставщик", "Номер счета поставщика", "Договор"]
+# Soxta raqamlar (Makro SAP eksporti shakli): zakaz №, narx va shartnoma haqiqiy emas
+ROWS_A = [  # sanalar Excel sanasi sifatida, uchta filial
+    ("T007", "M007-ТАШ..ТЦ ЧИЛАНЗАР ", "1111100001", "1000121909", "MOROJ.SHERBET MANGO 400GR", 10),
+    ("T007", "M007-ТАШ..ТЦ ЧИЛАНЗАР ", "1111100001", "1000121916", "MOROJ.ICE CREAM KLUBNICHNIY 120ML", 12),
+    ("T007", "M007-ТАШ..ТЦ ЧИЛАНЗАР ", "1111100001", "1000121933", "MOROJ.CONO SORBET MARAKUYA CALIPPO 80GR", 30),
+    ("T007", "M007-ТАШ..ТЦ ЧИЛАНЗАР ", "1111100001", "1000121937", "MOROJ.CONO BON FERERO ROSHE 200GR", 12),
+    ("T039", "M061-ТАШ..ТАШСЕЛЬMАШ ", "1111100002", "1000121937", "MOROJ.CONO BON FERERO ROSHE 200GR", 12),
+    ("T106", "M148-ТАШ.ОБЛ..ОЛМАЛЫК", "1111100003", "1000121907", "MOROJ.ESKIMO MANGO 50GR", 60),
+    ("T106", "M148-ТАШ.ОБЛ..ОЛМАЛЫК", "1111100003", "1000121909", "MOROJ.SHERBET MANGO 400GR", 10),
+    ("T106", "M148-ТАШ.ОБЛ..ОЛМАЛЫК", "1111100003", "1000121914", "MOROJ.ICE CREAM YAGODA 120ML", 12),
+    ("T106", "M148-ТАШ.ОБЛ..ОЛМАЛЫК", "1111100003", "1000121929", "MOROJ.BON BON KARTON KLUBNIKA 80GR", 15),
+    ("T106", "M148-ТАШ.ОБЛ..ОЛМАЛЫК", "1111100003", "1000121937", "MOROJ.CONO BON FERERO ROSHE 200GR", 12),
+]
+ROWS_B = [  # sanalar matn sifatida
+    ("T006", "M006-ТАШ..ГЛИНКА ", "1111100011", "1000121914", "MOROJ.ICE CREAM YAGODA 120ML", 12),
+    ("T007", "M007-ТАШ..ТЦ ЧИЛАНЗАР ", "1111100012", "1000121916", "MOROJ.ICE CREAM KLUBNICHNIY 120ML", 12),
+    ("T039", "M061-ТАШ..ТАШСЕЛЬMАШ ", "1111100013", "1000121908", "MOROJ.SHERBET KAKOS 38GR", 10),
+]
+
+
+def _xlsx(rows, as_dates: bool) -> bytes:
+    import io
+    from datetime import datetime
+
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Заказы"
+    ws.append(HEAD)
+    d1, d2 = ("2026-12-19", "2026-12-25") if as_dates else ("2026-12-12", "2026-12-18")
+    for k, (plant, market, po, art, name, qty) in enumerate(rows):
+        c, d = (datetime.strptime(d1, "%Y-%m-%d"), datetime.strptime(d2, "%Y-%m-%d")) if as_dates else (d1, d2)
+        ws.append([c, plant, market, int(po), 900000 + k, int(art), name, 1000.5, float(qty), "ШТ", d, 10000001,
+                   "OOO VERTUNO", 2000000001])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def sample(name="makro_sample.xlsx") -> bytes:
+    if name == "makro_sample.xlsx":
+        return _xlsx(ROWS_A, True)
+    if name == "makro_sample_text.xlsx":
+        return _xlsx(ROWS_B, False)
+    with open(os.path.join(DATA, name), "rb") as f:
+        return f.read()
+
+
+AGENTS = ["Макро - Глинка", "Макро - Водий", "Макро - Ислом цивилизацияси", "Макро - Оксорой урбан", "Макро - Юнус Обод",
+          "Макро - Ташсельмаш", "Макро - Экопарк", "Макро - Олмалик", "Макро - Чиланзар", "Макро - Бочка"]
+PRODUCTS = {"1000121909": "Щербет Манго 400гр", "1000121916": "Ice cream Клубничный 120мл",
+            "1000121933": "Сорбет Маракуйя Калиппо 80 гр", "1000121937": "Ферреро Роше 200гр",
+            "1000121907": "Эскимо Манго 50гр", "1000121914": "Ice cream Ягода 120мл",
+            "1000121929": "Бон Бон картон Клубника 80гр"}
+
+
+def product(pid, name, price=10000):
+    return {"id": pid, "name": name, "code": pid, "article": "", "meta": meta("product", pid), "archived": False,
+            "salePrices": [{"value": int(price * 100), "priceType": {"name": "Макро"}}]}
+
+
+class MakroFake(FakeMS):
+    def __init__(self):
+        super().__init__()
+        self.agents = [{"id": f"a{i}", "name": n, "meta": meta("counterparty", f"a{i}"), "priceType": {"name": "Макро"}}
+                       for i, n in enumerate(AGENTS)]
+        self.agents.append({"id": "x1", "name": "Макросервис", "meta": meta("counterparty", "x1")})
+        self.products = {f"p{art}": product(f"p{art}", name) for art, name in PRODUCTS.items()}
+        self.products["pz"] = product("pz", "Ягодное (Шарик)")
+        self.created_cp = []
+
+    async def __call__(self, method, path, *, params=None, json_body=None):
+        p = path.replace(BASE, "")
+        if method == "GET" and p == "/entity/organization":
+            return {"rows": [{"name": 'ООО "UNIGEL BIZNES"', "meta": meta("organization", "o2")},
+                             {"name": 'OOO "VERTUNO"', "meta": meta("organization", "o9")}]}
+        if method == "GET" and p == "/entity/counterparty":
+            s = (params or {}).get("search", "").lower()
+            return {"rows": [a for a in self.agents if s in a["name"].lower()]}
+        if method == "POST" and p == "/entity/counterparty":
+            self.created_cp.append(json_body)
+            return {"id": "new", "name": json_body["name"], "meta": meta("counterparty", "new")}
+        if method == "GET" and p.startswith("/entity/counterparty/"):
+            cid = p.rsplit("/", 1)[-1]
+            return next(a for a in self.agents if a["id"] == cid)
+        if method == "GET" and p == "/entity/product":
+            prm = params or {}
+            if "search" in prm:
+                s = prm["search"]
+                return {"rows": [r for r in self.products.values() if s in (r["article"], r["code"]) or s.lower() in r["name"].lower()]}
+            off = prm.get("offset", 0)
+            rows = list(self.products.values())
+            return {"rows": rows[off: off + prm.get("limit", 200)]}
+        if method == "GET" and p.startswith("/entity/product/"):
+            pid = p.rsplit("/", 1)[-1]
+            if pid in self.products:
+                return self.products[pid]
+            from moysklad_api import MoySkladNotFound
+            raise MoySkladNotFound("yo'q")
+        return await super().__call__(method, path, params=params, json_body=json_body)
+
+
+class ParseTests(unittest.TestCase):
+    def test_one_order_per_po_number(self):
+        orders = chain_orders.parse_any(sample())
+        self.assertEqual([o.order_no for o in orders], ["1111100001", "1111100002", "1111100003"])
+        self.assertEqual([o.store for o in orders], ["M007 ТЦ ЧИЛАНЗАР", "M061 ТАШСЕЛЬМАШ", "M148 ОЛМАЛЫК"])
+        o = orders[2]
+        self.assertEqual((o.company, o.order_date, o.delivery_date), ("Макро", "2026-12-19", "2026-12-25"))
+        self.assertIn("VERTUNO", o.supplier)
+        self.assertEqual([(i.sku, i.qty) for i in o.items][:2], [("1000121907", 60), ("1000121909", 10)])
+
+    def test_text_dates_and_other_file(self):
+        orders = chain_orders.parse_any(sample("makro_sample_text.xlsx"))
+        self.assertEqual([o.store for o in orders], ["M006 ГЛИНКА", "M007 ТЦ ЧИЛАНЗАР", "M061 ТАШСЕЛЬМАШ"])
+        self.assertEqual(orders[0].delivery_date, "2026-12-18")
+
+    def test_old_chain_template_still_single_order(self):
+        orders = chain_orders.parse_any(sample("chain_order_sample.xlsx"))
+        self.assertEqual(len(orders), 1)
+        self.assertEqual(orders[0].company, "Теген")
+
+    def test_store_code_and_title(self):
+        self.assertEqual(makro_orders.store_code("M006-ТАШ..ГЛИНКА "), "M006")
+        self.assertEqual(makro_orders.store_code("М61-ТАШ"), "M061")                 # kirillcha М
+        self.assertEqual(makro_orders.store_title("M148-ТАШ.ОБЛ..ОЛМАЛЫК"), "ОЛМАЛЫК")
+
+    def test_similarity(self):
+        s = makro_orders.similarity
+        self.assertGreater(s("MOROJ.ICE CREAM YAGODA 120ML", "Ice cream Ягода 120мл"), 0.9)
+        self.assertLess(s("MOROJ.ICE CREAM YAGODA 120ML", "Ice cream Клубничный 120мл"), 0.5)
+        self.assertEqual(s("MOROJ.SHERBET MANGO 400GR", "Эскимо Манго 50гр"), 0.0)       # hajmi boshqa
+        self.assertGreater(s("MOROJ.CONO BON FERERO ROSHE 200GR", "Ферреро Роше 200гр"), 0.75)
+
+
+class FlowTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fake = MakroFake()
+        self.addCleanup(install(self.fake))
+        chain_orders.clear_cache()
+        makro_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products", "announced_orders"):
+                c.execute(f"DELETE FROM {t}")
+        self.orders = chain_orders.parse_any(sample())
+
+    def _confirm_all(self):
+        for art, name in PRODUCTS.items():
+            makro_orders.set_product(art, f"p{art}", name)
+
+    async def test_products_need_confirmation_first(self):
+        r = await chain_orders.import_order(self.orders[0])
+        self.assertEqual((r.status, r.makro, r.counterparty), (chain_orders.NEED_PRODUCTS, True, "Макро - Чиланзар"))
+        self.assertEqual(len(r.missing_products), 4)
+        self.assertFalse([b for b in self.fake.posts if b.get("positions")])
+        self.assertEqual(self.fake.created_cp, [])
+        self.assertIn("solishtirish", chain_orders.format_result(r))
+        self.assertEqual(database.chain_store_get("makro:M007")["agent_name"], "Макро - Чиланзар")   # filial eslab qolindi
+
+    async def test_suggestions_and_unmapped_list(self):
+        await chain_orders.import_order(self.orders[2])
+        items = makro_orders.unmapped_items()
+        self.assertEqual(len(items), 5)
+        yag = next(i for i in items if i.sku == "1000121914")
+        cands = await makro_orders.candidates(yag)
+        self.assertEqual(makro_orders.best(cands)["name"], "Ice cream Ягода 120мл")
+
+    async def test_full_flow_after_confirmation(self):
+        self._confirm_all()
+        r = await chain_orders.import_order(self.orders[2])
+        self.assertEqual((r.status, r.counterparty), (chain_orders.SHIPPED, "Макро - Олмалик"))
+        demand = next(b for b in self.fake.posts if b.get("positions"))
+        self.assertTrue(demand["description"].startswith("Excel zakaz №1111100003 (Makro M148 ОЛМАЛЫК)"))
+        self.assertIn("2026-12-25", demand["description"])
+        self.assertIn("/organization/o9", demand["organization"]["meta"]["href"])              # VERTUNO
+        self.assertEqual([p["quantity"] for p in demand["positions"]], [60, 10, 12, 15, 12])
+        self.assertEqual(r.total, 10000 * (60 + 10 + 12 + 15 + 12))
+        r2 = await chain_orders.import_order(self.orders[2])
+        self.assertEqual(r2.status, chain_orders.DUPLICATE)
+
+    async def test_unknown_store_waits_and_never_creates_counterparty(self):
+        o = self.orders[0]
+        o.store, o.order_no = "M999 НОВЫЙ", "1111199999"
+        self._confirm_all()
+        r = await chain_orders.import_order(o)
+        self.assertEqual(r.status, chain_orders.NEED_STORE)
+        self.assertEqual(self.fake.created_cp, [])
+        self.assertEqual(makro_orders.unmapped_stores(), ["M999 НОВЫЙ"])
+        makro_orders.set_store("M999", "a6", "Макро - Экопарк")
+        r = await chain_orders.retry("1111199999")
+        self.assertEqual((r.status, r.counterparty), (chain_orders.SHIPPED, "Макро - Экопарк"))
+
+    async def test_compare_view_and_overview_texts(self):
+        from handlers import chain as h
+        await chain_orders.import_order(self.orders[2])
+        text, kb = await h.compare_view()
+        self.assertIn("5 ta bog'lanmagan", text)
+        self.assertIn("Ice cream Ягода 120мл", text)
+        datas = [b.callback_data for row in kb.inline_keyboard for b in row]
+        self.assertIn("mka", datas)
+        self.assertIn("mke:1000121914", datas)
+        self.assertTrue(all(len(d.encode()) <= 64 for d in datas))
+        skb = await h._store_kb("M999", "1111100003")
+        sdatas = [b.callback_data for row in skb.inline_keyboard for b in row]
+        self.assertEqual(len(sdatas), 11)
+        self.assertTrue(all(len(d.encode()) <= 64 for d in sdatas))
+        over = await h.makro_overview()
+        self.assertIn("M148", over)
+        self.assertIn("/makro_tekshir", over)
+
+    async def test_makro_agents_filters_other_names(self):
+        names = [a["name"] for a in await makro_orders.makro_agents()]
+        self.assertEqual(len(names), 10)
+        self.assertNotIn("Макросервис", names)
+
+    async def test_delete_mapping(self):
+        makro_orders.set_store("M006", "a0", "Макро - Глинка")
+        makro_orders.set_product("1000121914", "p1000121914", "Ice cream Ягода 120мл", "MOROJ.ICE CREAM YAGODA 120ML")
+        self.assertEqual(makro_orders.products()[0]["makro_name"], "MOROJ.ICE CREAM YAGODA 120ML")
+        self.assertEqual(makro_orders.delete("M006"), "filial M006")
+        self.assertEqual(makro_orders.delete("1000121914"), "artikul 1000121914")
+        self.assertIsNone(makro_orders.delete("1000121914"))
+
+
+if __name__ == "__main__":
+    unittest.main()

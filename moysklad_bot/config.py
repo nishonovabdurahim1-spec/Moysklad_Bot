@@ -158,6 +158,8 @@ FEEDUP_PER_PACK = float(os.getenv("FEEDUP_PER_PACK", "5"))
 FEEDUP_PRODUCTS = [x.strip() for x in os.getenv(
     "FEEDUP_PRODUCTS", "Эскимо Манго New,Эскимо Маракуйя New,Эскимо Шоколадный New,Эскимо Ягодный New").split(",") if x.strip()]
 FEEDUP_STATE = os.getenv("FEEDUP_STATE", "Договор")      # Feed Up zakazlari shu holatda yaratiladi
+# Makro (Excel) zakazlari tashkiloti: fayldagi yetkazib beruvchi «OOO VERTUNO»
+MAKRO_ORG_KEYWORDS = [x.strip() for x in os.getenv("MAKRO_ORG_KEYWORDS", "vertuno,вертуно,вертуна").split(",") if x.strip()]
 FEEDUP_ORG_KEYWORDS = [x.strip() for x in os.getenv("FEEDUP_ORG_KEYWORDS", "vertuno,вертуно,вертуна").split(",") if x.strip()]
 FEEDUP_PAYMENT = os.getenv("FEEDUP_PAYMENT", "Перечисление")
 # Feed Up zakaz RASMI (Gmail «Заказ» skrinshoti): mahsulot kodi(lari) va bir xil nomli filiallarda so'rash

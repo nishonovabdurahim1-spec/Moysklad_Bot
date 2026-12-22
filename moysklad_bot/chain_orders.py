@@ -32,9 +32,9 @@ XLS_MAGIC = b"\xd0\xcf\x11\xe0"
 XLSX_MAGIC = b"PK"
 
 # Holatlar (database.chain_orders.status)
-SHIPPED, ORDERED, NEED_PRICES, NEED_PRODUCTS, ERROR, DUPLICATE = (
-    "shipped", "ordered", "need_prices", "need_products", "error", "duplicate")
-RETRYABLE = (NEED_PRICES, NEED_PRODUCTS, ORDERED, ERROR)
+SHIPPED, ORDERED, NEED_PRICES, NEED_PRODUCTS, ERROR, DUPLICATE, NEED_STORE = (
+    "shipped", "ordered", "need_prices", "need_products", "error", "duplicate", "need_store")
+RETRYABLE = (NEED_PRICES, NEED_PRODUCTS, NEED_STORE, ORDERED, ERROR)
 
 
 class ChainParseError(Exception):
@@ -85,6 +85,7 @@ class Result:
     missing_prices: list[str] = field(default_factory=list)
     error: str = ""
     notes: list[str] = field(default_factory=list)
+    makro: bool = False                                       # Makro zakazi (makro_orders): filial/artikul moslash tugmalari
 
 
 # ----------------------------------------------------------------------
@@ -212,6 +213,20 @@ def order_from_payload(payload: str) -> ChainOrder:
     d = json.loads(payload)
     d["items"] = [ChainItem(**it) for it in d.get("items", [])]
     return ChainOrder(**d)
+
+
+def parse_any(data: bytes) -> list[ChainOrder]:
+    """Fayldagi zakazlar: Makro (bir faylda bir nechta filial) yoki oddiy zanjir shabloni (bitta zakaz)."""
+    import makro_orders
+    try:
+        rows = read_rows(data)
+    except ChainParseError:
+        raise
+    except Exception as e:
+        raise ChainParseError(f"Excel faylni ochib bo'lmadi: {e}") from e
+    if makro_orders.find_header(rows):
+        return makro_orders.parse(data)
+    return [parse(data)]
 
 
 # ----------------------------------------------------------------------
@@ -447,7 +462,16 @@ async def import_order(order: ChainOrder, auto_ship: bool | None = None) -> Resu
             return res
         ms_order_id = (prev or {}).get("ms_order_id") or ""
         try:
-            cp = await resolve_counterparty(order)
+            import makro_orders
+            res.makro = makro_orders.is_makro(order)
+            if res.makro:
+                cp = await makro_orders.resolve_counterparty(order)
+                if cp is None:
+                    res.status = NEED_STORE
+                    res.error = f"Makro filiali «{order.store}» hali MoySklad kontragentiga bog'lanmagan"
+                    return res
+            else:
+                cp = await resolve_counterparty(order)
             res.counterparty, res.created_cp, res.price_type = cp["name"], cp["created"], cp["price_type"]
             if not ms_order_id:
                 if cp["created"]:
@@ -484,9 +508,11 @@ async def import_order(order: ChainOrder, auto_ship: bool | None = None) -> Resu
 
 async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[dict] | None:
     """Mahsulotlar va kontragent narx turi bo'yicha narxlar. Muammo bo'lsa res to'ldirilib None qaytadi."""
+    import makro_orders
+    makro = makro_orders.is_makro(order)
     priced, no_prod, no_price = [], [], []
     for it in order.items:
-        prod = await resolve_product(it)
+        prod = await (makro_orders.resolve_product(it) if makro else resolve_product(it))
         if prod is None:
             no_prod.append(f"{it.name.strip('_ ')} ({it.barcode or it.sku})")
             continue
@@ -499,7 +525,8 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
                        "name": label, "qty": it.qty})
     if no_prod:
         res.status, res.missing_products = NEED_PRODUCTS, no_prod
-        res.error = "MoySklad'da topilmagan mahsulotlar bor"
+        res.error = ("Makro artikullari MoySklad mahsulotiga hali bog'lanmagan" if makro
+                     else "MoySklad'da topilmagan mahsulotlar bor")
         return None
     if no_price:
         res.status, res.missing_prices = NEED_PRICES, no_price
@@ -510,8 +537,22 @@ async def _price_items(order: ChainOrder, price_type: str, res: Result) -> list[
     return priced
 
 
+async def _org_for(order: ChainOrder, cp: dict) -> dict:
+    """Tashkilot: Makro — fayldagi yetkazib beruvchi (OOO VERTUNO, MAKRO_ORG_KEYWORDS); boshqalar — autoship qoidasi."""
+    import makro_orders
+    if not makro_orders.is_makro(order):
+        return await autoship.get_org("airport" if autoship.is_airport(cp["name"]) else "other")
+    from draft_store import get_catalog
+    orgs = await get_catalog("org")
+    kws = makro_orders.org_keywords()
+    hit = [o for o in orgs if any(k in (o["name"] or "").lower() for k in kws)]
+    if len(hit) != 1:
+        raise ChainError(f"Makro uchun tashkilot topilmadi («{'/'.join(kws)}»). Mavjud: {', '.join(o['name'] for o in orgs)}")
+    return {"name": hit[0]["name"], **api.make_meta("organization", hit[0]["id"])}
+
+
 async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Result) -> str:
-    org = await autoship.get_org("airport" if autoship.is_airport(cp["name"]) else "other")
+    org = await _org_for(order, cp)
     store = await autoship.get_store()
     desc = _description(order)
     extra = {"deliveryPlannedMoment": f"{order.delivery_date} 12:00:00"} if order.delivery_date else None
@@ -526,6 +567,16 @@ async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Re
 
 
 def _description(order: ChainOrder) -> str:
+    import makro_orders
+    if makro_orders.is_makro(order):
+        desc = f"Excel zakaz №{order.order_no} (Makro {order.store})"     # «Excel zakaz №» — autoship.is_excel_order uchun
+        if order.order_date:
+            desc += f" от {order.order_date}"
+        if order.delivery_date:
+            desc += f". Yetkazish: {order.delivery_date}"
+        if order.note:
+            desc += f". {order.note}"
+        return desc
     desc = f"Excel zakaz №{order.order_no} ({counterparty_name(order)})"
     if order.delivery_date:
         desc += f". Yetkazish: {order.delivery_date}"
@@ -540,7 +591,7 @@ async def _create_demand(order: ChainOrder, cp: dict, priced: list[dict], res: R
     """Zakaz pokupatelya ochmasdan otgruzka (Feed Up kabi): tashkilot qoidasi, Green life ombori,
     holat CHAIN_DEMAND_STATE («Договор»), «Тип оплаты» CHAIN_PAYMENT («Перечисление»), sana — zakaz kuni qoidasi."""
     from datetime import datetime, timedelta
-    org = await autoship.get_org("airport" if autoship.is_airport(cp["name"]) else "other")
+    org = await _org_for(order, cp)
     store = await autoship.get_store()
     state_meta = await autoship.get_demand_state_meta(config.CHAIN_DEMAND_STATE or None)
     payment = await autoship.get_payment_attribute(config.CHAIN_PAYMENT or None)
@@ -640,19 +691,20 @@ async def import_many(files: list[tuple[str, bytes]], auto_ship: bool | None = N
     results, problems, seen = [], [], set()
     for name, data in files:
         try:
-            order = parse(data)
+            orders = parse_any(data)
         except ChainParseError as e:
             problems.append(f"«{name}» — {e}")
             continue
-        if order.order_no in seen:
-            problems.append(f"«{name}» — №{order.order_no} zakazi ZIP ichida ikki marta uchradi, ikkinchisi o'tkazib yuborildi")
-            continue
-        seen.add(order.order_no)
-        try:
-            results.append(await import_order(order, auto_ship))
-        except Exception as e:                                   # kutilmagan xato bitta zakazni to'xtatadi, butun ZIPni emas
-            logger.exception("ZIP: %s qayta ishlanmadi", name)
-            results.append(Result(status=ERROR, order_no=order.order_no, store=order.store, error=str(e)))
+        for order in orders:
+            if order.order_no in seen:
+                problems.append(f"«{name}» — №{order.order_no} zakazi ikki marta uchradi, ikkinchisi o'tkazib yuborildi")
+                continue
+            seen.add(order.order_no)
+            try:
+                results.append(await import_order(order, auto_ship))
+            except Exception as e:                               # kutilmagan xato bitta zakazni to'xtatadi, butun ZIPni emas
+                logger.exception("ZIP: %s qayta ishlanmadi", name)
+                results.append(Result(status=ERROR, order_no=order.order_no, store=order.store, error=str(e)))
     return results, problems
 
 
@@ -697,6 +749,14 @@ def format_result(r: Result) -> str:
             return (f"{head}\n\n💲 «{_e(r.price_type)}» narx turi bo'yicha <b>narx yo'q</b>:\n{lst}\n\n"
                     f"MoySklad'da narxni qo'ying va «🔁 Qayta urinish» ni bosing.")
         return (f"{head}\n\n💲 Kontragentga <b>narx turi (Тип цен) belgilanmagan</b>. Belgilang va «🔁 Qayta urinish» ni bosing.")
+    if r.status == NEED_STORE:
+        return (f"{head}\n\n🏪 Makro filiali <b>{_e(r.store)}</b> qaysi MoySklad kontragenti ekanini bilmayman.\n"
+                f"Pastdagi ro'yxatdan tanlang — tanlov eslab qolinadi (/makro da ko'rinadi), so'ng «🔁 Qayta urinish».")
+    if r.status == NEED_PRODUCTS and r.makro:
+        lst = "\n".join(f"  • {_e(x)}" for x in r.missing_products)
+        return (f"{head}\n\n📦 Bu Makro artikullari MoySklad mahsulotiga hali <b>bog'lanmagan</b>:\n{lst}\n\n"
+                f"«🔍 Mahsulotlarni solishtirish» ni bosing: bot o'xshashini taklif qiladi, siz tasdiqlaysiz yoki to'g'rilaysiz "
+                f"(bir marta — keyin eslab qolinadi). So'ng «🔁 Qayta urinish».")
     if r.status == NEED_PRODUCTS:
         lst = "\n".join(f"  • {_e(x)}" for x in r.missing_products)
         return (f"{head}\n\n📦 MoySklad'da <b>topilmagan mahsulotlar</b>:\n{lst}\n\n"
@@ -705,7 +765,8 @@ def format_result(r: Result) -> str:
 
 
 STATUS_LABEL = {SHIPPED: "✅ otgruzka bo'ldi", ORDERED: "🟡 otgruzka qilinmadi", NEED_PRICES: "💲 narx kutilmoqda",
-                NEED_PRODUCTS: "📦 mahsulot topilmadi", ERROR: "❌ xato", DUPLICATE: "♻️ takror"}
+                NEED_PRODUCTS: "📦 mahsulot topilmadi", NEED_STORE: "🏪 filial bog'lanmagan", ERROR: "❌ xato",
+                DUPLICATE: "♻️ takror"}
 
 
 def format_summary(results: list[Result], title: str = "🔁 <b>Qayta urinish:</b>", problems: list[str] | None = None) -> str:
@@ -742,7 +803,8 @@ def format_status(rows: list[dict]) -> str:
     done = [r for r in rows if r["status"] == SHIPPED]
     out = ["📑 <b>Zanjir zakazlari</b> (Excel)\n",
            "Excel faylni (.xls / .xlsx) yoki ko'p faylni bitta ZIP qilib shu chatga yuboring — bot zakazlarni ochadi va otgruzka qiladi.\n"
-           "Narx faqat MoySklad'dagi kontragentning narx turidan olinadi."]
+           "Narx faqat MoySklad'dagi kontragentning narx turidan olinadi.\n"
+           "🛒 Makro fayli (bir faylda bir nechta filial) ham shu yerga yuboriladi — filial/mahsulot mosliklari: /makro"]
     if pending:
         out.append(f"\n⏳ <b>Kutayotganlar ({len(pending)}):</b>")
         for r in pending[:15]:
