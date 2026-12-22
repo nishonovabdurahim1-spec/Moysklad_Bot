@@ -304,3 +304,33 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.status, 400)
         r = await c.post("/api/makro/product", json={"art": "1000121909", "product_id": "nope"}, headers=self._h())
         self.assertEqual(r.status, 400)
+
+
+class StoreNameTests(unittest.IsolatedAsyncioTestCase):
+    """Filialni Excel'dagi to'liq yozuv yoki faqat nomi bilan o'rgatish (Mini App'dagi filial kartasi)."""
+
+    def setUp(self):
+        self.fake = MakroFake()
+        self.addCleanup(install(self.fake))
+        makro_orders.clear_cache()
+        with database._conn() as c:
+            for t in ("chain_orders", "chain_store", "chain_products"):
+                c.execute(f"DELETE FROM {t}")
+
+    async def test_full_excel_text_becomes_code(self):
+        self.assertEqual(makro_orders.teach_store("M063-ТАШ..ЭКОПАРК", "a6", "Макро - Экопарк"), "M063")
+        self.assertEqual(database.chain_store_get("makro:M063")["agent_id"], "a6")
+
+    async def test_name_only_alias_is_used_and_listed(self):
+        o = chain_orders.parse_any(sample())[0]
+        o.store, o.order_no = "M321 БОЧКА ЯНГИ", "1111100321"
+        self.assertEqual(makro_orders.unmapped_stores([o]), ["M321 БОЧКА ЯНГИ"])
+        self.assertEqual(makro_orders.teach_store("БОЧКА ЯНГИ", "a9", "Макро - Бочка"), "БОЧКА ЯНГИ")
+        self.assertEqual(makro_orders.unmapped_stores([o]), [])
+        cp = await makro_orders.resolve_counterparty(o)
+        self.assertEqual(cp["name"], "Макро - Бочка")
+        self.assertEqual(database.chain_store_get("makro:M321")["agent_id"], "a9")     # kod ham eslab qolindi
+        self.assertIn({"code": "БОЧКА ЯНГИ", "agent_id": "a9", "agent_name": "Макро - Бочка"}, makro_orders.stores())
+        self.assertEqual(makro_orders.delete("БОЧКА ЯНГИ"), "filial nomi БОЧКА ЯНГИ")
+        with self.assertRaises(ValueError):
+            makro_orders.teach_store("  ", "a9", "Макро - Бочка")

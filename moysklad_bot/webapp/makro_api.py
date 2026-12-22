@@ -55,21 +55,25 @@ async def overview(request: web.Request) -> web.Response:
 
 
 async def set_store(request: web.Request) -> web.Response:
+    """{code, agent_id}: code — Excel'dagi kod («M006»), to'liq yozuv («M006-ТАШ..ГЛИНКА») yoki filial nomi («ГЛИНКА»)."""
     body = await _json(request)
-    code = makro_orders.store_code(str(body.get("code") or ""))
-    if not code:
-        return _err(400, "Filial kodi noto'g'ri (masalan M006).")
+    text = " ".join(str(body.get("code") or "").split())
+    if not text:
+        return _err(400, "Excel'dagi kod (M006) yoki filial nomini yozing.")
     agent_id = str(body.get("agent_id") or "").strip()
     if not agent_id:
-        makro_orders.delete(code)
-        database.log(request[USER_ID], "makro_store_del", {"code": code})
-        return web.json_response({"ok": True})
+        gone = makro_orders.delete(text)
+        database.log(request[USER_ID], "makro_store_del", {"code": text})
+        return web.json_response({"ok": bool(gone)})
     agents = {a["id"]: a["name"] for a in await makro_orders.makro_agents()}
     if agent_id not in agents:
         return _err(400, "Bu Makro kontragenti topilmadi.")
-    makro_orders.set_store(code, agent_id, agents[agent_id])
-    database.log(request[USER_ID], "makro_store", {"code": code, "agent": agents[agent_id]})
-    return web.json_response({"ok": True, "code": code, "agent_name": agents[agent_id]})
+    try:
+        key = makro_orders.teach_store(text, agent_id, agents[agent_id])
+    except ValueError as e:
+        return _err(400, str(e))
+    database.log(request[USER_ID], "makro_store", {"code": key, "agent": agents[agent_id]})
+    return web.json_response({"ok": True, "code": key, "agent_name": agents[agent_id]})
 
 
 async def set_product(request: web.Request) -> web.Response:

@@ -221,6 +221,16 @@ async def resolve_counterparty(order: ChainOrder) -> dict | None:
         except api.MoySkladNotFound:
             database.chain_store_delete(STORE_PREFIX + code)
     title = order.store[len(code):].strip() if code else order.store
+    alias = database.chain_store_get(STORE_PREFIX + NAME_TAG + fold(title)) if fold(title) else None
+    if alias:                                               # Excel'dagi nomi bo'yicha o'rgatilgan
+        try:
+            row = await api._request("GET", f"/entity/counterparty/{alias['agent_id']}")
+            if code:
+                database.chain_store_set(STORE_PREFIX + code, alias["agent_id"], row.get("name") or alias["agent_name"])
+            return {"id": alias["agent_id"], "name": row.get("name") or alias["agent_name"], "created": False,
+                    "price_type": (row.get("priceType") or {}).get("name") or ""}
+        except api.MoySkladNotFound:
+            database.chain_store_delete(STORE_PREFIX + NAME_TAG + fold(title))
     agent = match_agent(title, await makro_agents())
     if agent is None:
         return None
@@ -231,14 +241,37 @@ async def resolve_counterparty(order: ChainOrder) -> dict | None:
             "price_type": (full.get("priceType") or {}).get("name") or ""}
 
 
+NAME_TAG = "n:"                     # chain_store «makro:n:<nom>» — kodsiz, Excel'dagi filial nomi bo'yicha bog'lanish
+
+
 def set_store(code: str, agent_id: str, agent_name: str) -> None:
     database.chain_store_set(STORE_PREFIX + code, agent_id, agent_name)
 
 
+def teach_store(text: str, agent_id: str, agent_name: str) -> str:
+    """Excel'dagi yozuv («M006», «M006-ТАШ..ГЛИНКА» yoki «ГЛИНКА») -> kontragent. Kod bo'lsa — kod bo'yicha, bo'lmasa nom
+    bo'yicha eslab qolinadi. Qaytaradi: ko'rsatiladigan kalit («M006» yoki «ГЛИНКА»). Bo'sh/noto'g'ri bo'lsa ValueError."""
+    code = store_code(text)
+    if code:
+        set_store(code, agent_id, agent_name)
+        return code
+    title = store_title(text)
+    if len(fold(title)) < 3:
+        raise ValueError("Excel'dagi kod (M006) yoki filial nomini yozing.")
+    database.chain_store_set(STORE_PREFIX + NAME_TAG + fold(title), agent_id, agent_name)
+    database.vil_meta_set(f"makro_store_name:{fold(title)}", title[:100])
+    return title
+
+
 def stores() -> list[dict]:
-    """[{code, agent_id, agent_name}]"""
-    return [{"code": r["store_key"][len(STORE_PREFIX):], "agent_id": r["agent_id"], "agent_name": r["agent_name"]}
-            for r in database.chain_store_prefixed(STORE_PREFIX)]
+    """[{code, agent_id, agent_name}] — code: «M006» yoki nom bo'yicha bog'langanda Excel'dagi nom («ГЛИНКА»)."""
+    out = []
+    for r in database.chain_store_prefixed(STORE_PREFIX):
+        key = r["store_key"][len(STORE_PREFIX):]
+        if key.startswith(NAME_TAG):
+            key = database.vil_meta_get(f"makro_store_name:{key[len(NAME_TAG):]}") or key[len(NAME_TAG):]
+        out.append({"code": key, "agent_id": r["agent_id"], "agent_name": r["agent_name"]})
+    return out
 
 
 # ----------------------------------------------------------------------
@@ -409,6 +442,9 @@ def delete(key: str) -> str | None:
     if database.chain_product_get(PRODUCT_PREFIX + k):
         database.chain_product_delete(PRODUCT_PREFIX + k)
         return f"artikul {k}"
+    f = fold(store_title(k))
+    if f and database.chain_store_delete(STORE_PREFIX + NAME_TAG + f):
+        return f"filial nomi {k}"
     return None
 
 
@@ -446,7 +482,9 @@ def unmapped_stores(orders: list[ChainOrder] | None = None) -> list[str]:
     out: dict[str, str] = {}
     for o in _open_makro_orders() if orders is None else orders:
         code = store_code(o.store)
-        if code and code not in out and not database.chain_store_get(STORE_PREFIX + code):
+        title = fold(o.store[len(code):] if code else o.store)
+        if code and code not in out and not database.chain_store_get(STORE_PREFIX + code) \
+                and not (title and database.chain_store_get(STORE_PREFIX + NAME_TAG + title)):
             out[code] = o.store
     return list(out.values())
 

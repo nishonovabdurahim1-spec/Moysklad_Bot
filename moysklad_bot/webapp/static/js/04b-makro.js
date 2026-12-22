@@ -106,29 +106,50 @@ function mkStores(D) {
   const M = S.mk, out = [];
   const agentSel = (val, onchange) => el("select", {style: "margin-top:8px;width:100%", onchange: e => onchange(e.target.value)},
     el("option", {value: ""}, "Makro kontragentini tanlang..."), D.agents.map(a => el("option", {value: a.id, selected: a.id === val}, a.name)));
+  const delCode = async (c, a) => {
+    if (await confirmAsk("«" + c + "» → " + a.name + " bog'lanishi o'chirilsinmi?")) mkPost("/api/makro/store", {code: c, agent_id: ""}, "O'chirildi");
+  };
+  const saveCode = (agentId) => {
+    const t = M.newCode.trim();
+    if (!t) return toast("Excel'dagi kod yoki nomni yozing");
+    if (!agentId) return toast("Kontragentni tanlang");
+    M.newCode = ""; M.newAgent = ""; M.edit = null;
+    mkPost("/api/makro/store", {code: t, agent_id: agentId}, "✅ Saqlandi");
+  };
+  const codeInput = () => el("input", {"data-k": "mkcode", placeholder: "Excel'dagi kod yoki nom: M006 yoki M006-ТАШ..ГЛИНКА", value: M.newCode,
+    style: "width:100%;box-sizing:border-box;margin-top:8px", oninput: e => { M.newCode = e.target.value; }});
   D.pending_stores.forEach(s => out.push(el("div", {class: "card", style: "padding:12px"},
     el("div", {style: "font-weight:800"}, "✍️ " + s.store),
-    el("div", {class: "hint", style: "margin-top:4px"}, "Bu kod hali bog'lanmagan — qaysi kontragent?"),
-    agentSel("", v => v && mkPost("/api/makro/store", {code: s.code, agent_id: v}, "✅ " + s.code + " bog'landi")))));
+    el("div", {class: "hint", style: "margin-top:4px"}, "Bu filial hali bog'lanmagan — qaysi kontragent?"),
+    agentSel("", v => v && mkPost("/api/makro/store", {code: s.code || s.store, agent_id: v}, "✅ " + (s.code || s.store) + " bog'landi")))));
+  const open = M.edit && M.edit.startsWith("A:") ? D.agents.find(a => a.id === M.edit.slice(2)) : null;
+  if (open) {
+    out.push(el("div", {class: "card", style: "padding:12px"},
+      el("div", {style: "font-weight:800;font-size:17px"}, open.name),
+      el("div", {class: "hint", style: "margin-top:4px"}, "Makro Excel faylidagi shu filialning kodi yoki nomi («Маркет-КодНазвание» ustuni). Bir nechta yozish mumkin."),
+      open.codes.length ? el("div", {style: "display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"}, open.codes.map(c =>
+        el("button", {class: "more", style: "margin:0;padding:8px 12px;width:auto;font-size:14px", "aria-label": c + " ni o'chirish", onclick: () => delCode(c, open)}, c + "  ×"))) :
+        el("div", {class: "hint", style: "margin-top:10px;color:#d9622b"}, "Hali yozilmagan — bot nomi bo'yicha o'zi topishga harakat qiladi."),
+      codeInput(),
+      el("div", {style: "display:flex;gap:8px;margin-top:10px"},
+        el("button", {class: "more", style: "margin:0;flex:1", onclick: () => { M.edit = null; M.newCode = ""; render(); }}, "Orqaga"),
+        el("button", {class: "more", style: "margin:0;flex:1.4;background:var(--coral);color:#fff", disabled: M.busy, onclick: () => saveCode(open.id)}, "Qo'shish ✓"))));
+    return out;
+  }
+  out.push(el("div", {class: "hint", style: "margin:0 4px 8px"}, "Filialni bosing va Excel'dagi kodi yoki nomini qo'shing."));
   out.push(el("div", {class: "card", style: "padding:6px 12px"},
-    D.agents.length ? D.agents.map(a => el("div", {class: "row"},
+    D.agents.length ? D.agents.map(a => el("div", {class: "row", style: "cursor:pointer", role: "button",
+      onclick: () => { M.edit = "A:" + a.id; M.newCode = ""; render(); window.scrollTo(0, 0); }},
       el("div", {class: "grow"}, el("div", {class: "name"}, a.name),
-        el("div", {class: "sub", style: a.codes.length ? "" : "color:#d9622b"}, a.codes.length ? "Kod: " + a.codes.join(", ") : "kod yo'q (nomi bo'yicha o'zi topadi)")),
-      a.codes.map(c => el("button", {class: "more", style: "margin:0 0 0 6px;padding:6px 10px;width:auto;font-size:13px", "aria-label": c + " ni o'chirish", onclick: async () => {
-        if (await confirmAsk(c + " → " + a.name + " bog'lanishi o'chirilsinmi?")) mkPost("/api/makro/store", {code: c, agent_id: ""}, "O'chirildi");
-      }}, c + " ×")))) : el("div", {class: "empty"}, "MoySklad'da «Макро - …» kontragent topilmadi")));
+        el("div", {class: "sub", style: a.codes.length ? "" : "color:#d9622b"}, a.codes.length ? "Excel: " + a.codes.join(", ") : "✍️ kod yozilmagan (nomi bo'yicha o'zi topadi)")),
+      el("div", {class: "end"}, "›"))) : el("div", {class: "empty"}, "MoySklad'da «Макро - …» kontragent topilmadi")));
   out.push(M.edit === "store" ? el("div", {class: "card", style: "padding:12px"},
     el("div", {style: "font-weight:800"}, "＋ Filial kodi"),
-    el("input", {"data-k": "mkcode", placeholder: "Makro kodi (masalan M063)", value: M.newCode, style: "width:100%;box-sizing:border-box;margin-top:8px",
-      oninput: e => { M.newCode = e.target.value; }}),
+    codeInput(),
     agentSel(M.newAgent, v => { M.newAgent = v; }),
     el("div", {style: "display:flex;gap:8px;margin-top:10px"},
       el("button", {class: "more", style: "margin:0;flex:1", onclick: () => { M.edit = null; render(); }}, "Bekor"),
-      el("button", {class: "more", style: "margin:0;flex:1.4;background:var(--coral);color:#fff", onclick: () => {
-        if (!M.newCode.trim() || !M.newAgent) return toast("Kod va kontragentni tanlang");
-        const code = M.newCode, ag = M.newAgent; M.newCode = ""; M.newAgent = ""; M.edit = null;
-        mkPost("/api/makro/store", {code, agent_id: ag}, "✅ Saqlandi");
-      }}, "Saqlash ✓")))
+      el("button", {class: "more", style: "margin:0;flex:1.4;background:var(--coral);color:#fff", disabled: M.busy, onclick: () => saveCode(M.newAgent)}, "Saqlash ✓")))
     : el("button", {class: "more", style: "margin:0 0 10px;width:100%", onclick: () => { M.edit = "store"; render(); }}, "＋ Filial kodi qo'shish"));
   return out;
 }
@@ -148,5 +169,6 @@ function makroView() {
     return [...head, el("div", {class: "card"}, M.err ? el("div", {class: "err"}, "⚠️ " + M.err, el("button", {class: "more", onclick: () => { M.err = null; render(); }}, "Qayta urinish")) : spinner())];
   }
   return [...head, mkOrdersCard(D), ...(M.tab === "store" ? mkStores(D) : mkProducts(D)),
-    el("div", {class: "hint", style: "text-align:center;margin:6px 0 18px"}, "Makro Excel faylini botga yuboring — o'rgatilganlari bo'yicha otgruzka o'zi yaratiladi.")].filter(Boolean);
+    el("div", {class: "hint", style: "text-align:center;margin:6px 0 18px"}, "Makro Excel faylini botga yuboring — o'rgatilganlari bo'yicha otgruzka o'zi yaratiladi."),
+    el("div", {style: "height:96px"})].filter(Boolean);
 }
