@@ -496,19 +496,18 @@ html[data-theme="dark"][data-skin="neon"]{
 }
 html[data-theme="dark"][data-skin="neon"] .seg button.on{background:#2A1F52;border-color:#B794FF}
 
-/* ================= 🧭 PASTKI MENYU: «Gradient» — butun menyu binafsha-pushti gradient, tanlangan bo'lim oq doirada.
-   Ranglar to'q: oq yozuv gradientning hamma joyida aniq o'qiladi (kontrast 5.5+), yozuv va ikonka katta ================= */
+/* ================= 🧭 PASTKI MENYU: gradient — ranglari tanlangan mavzudan (Rang tugmasi) olinadi, tanlangan bo'lim oq doirada.
+   Mavzuning to'q ranglari (navy-hi, vio, vio-lo) ishlatiladi: oq yozuv har bir mavzuda aniq o'qiladi (tests/test_palette.py) ================= */
 .nav{border-radius:calc(28px*var(--rk));padding:8px 6px;border:0;
-  background:linear-gradient(100deg,#5B21B6,#7E22CE 50%,#BE185D);
-  box-shadow:0 16px 36px rgba(126,34,206,.45),inset 0 1px 0 rgba(255,255,255,.22)}
+  background:linear-gradient(100deg,var(--navy-hi),var(--vio) 55%,var(--vio-lo));
+  box-shadow:0 16px 36px color-mix(in srgb,var(--vio) 40%,transparent),inset 0 1px 0 rgba(255,255,255,.2)}
 .tab span:not(.svg){line-height:1.1}
 .tab{color:#fff;background:none;box-shadow:none;padding:5px 1px 7px;gap:3px;font-size:13px;font-weight:800}
 .tab .svg{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;transition:background .2s,color .2s}
 .tab .svg svg{width:26px;height:26px}
 .tab.on{background:none;box-shadow:none;color:#fff}
-.tab.on .svg{background:#fff;color:#5B21B6;box-shadow:0 6px 16px rgba(0,0,0,.3)}
-.tab.on span:not(.svg){text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px}
-.nb{background:#FFD60A;color:#1A1035;box-shadow:none;right:calc(50% - 29px);font-weight:900}
+.tab.on .svg{background:#fff;color:var(--vio-lo);box-shadow:0 6px 16px rgba(0,0,0,.3)}
+.nb{background:var(--coral);color:var(--on-coral);box-shadow:0 0 0 2px #fff;right:calc(50% - 29px);font-weight:900}
 .nav.few .tab{font-size:14.5px}
 .nav.few .tab .svg{width:48px;height:48px}
 
@@ -522,6 +521,6 @@ label{font-size:14px;font-weight:700}
 .dock .sm small{opacity:.9}
 input::placeholder,textarea::placeholder{color:var(--hint);opacity:.85}
 /* menyu kattalashgani uchun pastki «Yaratish» paneli biroz yuqoriroq */
-.bar{bottom:calc(102px + env(safe-area-inset-bottom))}
+.bar{bottom:calc(108px + env(safe-area-inset-bottom))}
 body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
-body.has-bar{padding-bottom:calc(206px + env(safe-area-inset-bottom))}
+body.has-bar{padding-bottom:calc(212px + env(safe-area-inset-bottom))}
