@@ -16,6 +16,7 @@
    kalit -> [nomi, qo'shimcha Google Fonts oilasi (bo'sh = umumiy Nunito)]. Ranglar CSS dagi html[data-skin=...] bloklarida. */
 window.SKINS = {
   lavanda: ["Lavanda", ""],
+  neon:    ["Neon", ""],
   zumrad:  ["Zumrad", ""],
   okean:   ["Okean", ""],
   laym:    ["Grafit + Laym", ""],
@@ -38,8 +39,14 @@ window.setSkin = function (key) {
 };
 (function () {
   var last = null;
-  try { last = localStorage.getItem("skin"); } catch (e) { /* jim */ }
-  window.setSkin(last);   /* oxirgi tanlangan mavzu qoladi; birinchi marta — lavanda */
+  try {
+    /* 2026-12 yangi dizayn: hamma bir marta qorong'i «Neon» ko'rinishga o'tadi, keyin o'z tanlovi eslab qolinadi */
+    if (!localStorage.getItem("neon_v1")) {
+      localStorage.setItem("skin", "neon"); localStorage.setItem("theme", "dark"); localStorage.setItem("neon_v1", "1");
+    }
+    last = localStorage.getItem("skin");
+  } catch (e) { last = "neon"; /* xotira yopiq — yangi ko'rinish */ }
+  window.setSkin(last);   /* oxirgi tanlangan mavzu qoladi; birinchi marta — Neon */
 })();
 </script>
 </head>
@@ -59,7 +66,7 @@ window.setSkin = function (key) {
     <div class="in-bar"><i id="introbar"></i></div>
     <div class="in-msg" id="intromsg">Yuklanmoqda…</div>
   </div>
-  <div class="in-ver">v76</div>
+  <div class="in-ver">v77</div>
   <button class="in-skip" id="introskip" type="button">O'tkazib yuborish ›</button>
 </div>
 <div id="app"><div class="center"><div class="spin"></div>Yuklanmoqda...</div></div>

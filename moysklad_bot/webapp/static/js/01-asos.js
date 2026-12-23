@@ -28,6 +28,7 @@ const ICONS = {
   stock: '<path class="f" d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   hist: '<circle class="f" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   logo: '<path class="f" d="M3 9l9-5 9 5-9 5z"/><path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v7l9 5 9-5V9"/>',
+  cart: '<path class="f" d="M6.2 7H21l-2.8 8H7.4z"/><path d="M3 4h2.2l2.2 11h10.8L21 7H6.2"/><circle cx="9" cy="19.5" r="1.6"/><circle cx="17" cy="19.5" r="1.6"/>',
   ord: '<path class="f" d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   sun: '<circle class="f" cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path class="f" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
@@ -246,8 +247,8 @@ function render() {
     el("nav", {class: "nav" + (S.role === "worker" || S.role === "sklad" ? " few" : "")},     // 2-3 bo'lim: kattaroq ikonka va yozuv
       ...(S.role === "worker" ? [tab("doc", "truck", "Viloyat"), tab("ord", "out", "Otgruzka"), tab("vn", "vanna", "Vanna")] :
         S.role === "sklad" ? [tab("stock", "count", "Sanash"), tab("ab", "turn", "Abarot")] :
-        [tab("doc", "📝", "Hujjat"), tab("ord", "🛒", "Zakaz", pending), tab("cust", "🏪", "Mijoz"),
-         tab("stock", "📦", "Qoldiq"), tab("vn", "🍨", "Vanna"), tab("hist", "🕘", "Tarix")]))
+        [tab("doc", "doc", "Hujjat"), tab("ord", "cart", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
+         tab("stock", "stock", "Qoldiq"), tab("vn", "vanna", "Vanna"), tab("hist", "hist", "Tarix")]))
   ].filter(Boolean));
   if (!entering && sy > 0) window.scrollTo(0, sy);
   if (focus) {

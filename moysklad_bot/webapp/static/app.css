@@ -83,6 +83,11 @@ html[data-skin="qahva"]{
   --navy:#2A1E17; --cream:#F7F1EA; --coral:#D99A6C; --vio:#6B4F3A;
   --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
 }
+/* 💜 Neon: qorong'i fon, binafsha neon urg'u (yangi asosiy ko'rinish) */
+html[data-skin="neon"]{
+  --navy:#1A1035; --cream:#F5F1FF; --coral:#B794FF; --vio:#7C3AED;
+  --navy-hi:color-mix(in srgb,var(--navy) 62%,var(--vio));
+}
 /* 🌙 Qorong'i mavzu (☀/🌙 tugmasi bilan almashtiriladi) — urg'u ranglari tanlangan mavzudan olinadi */
 html[data-theme="dark"]{
   color-scheme:dark;
@@ -481,3 +486,42 @@ body.tg-main #submit{display:none}
 .stories .st{flex:none;width:64px;text-align:center;font-size:11px;font-weight:700;border:0;background:none;color:inherit}
 .stories .av{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;margin:0 auto 5px;font-weight:900;font-size:17px;color:var(--navy)}
 .stories .st span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ================= 💜 NEON: qorong'i rejimdagi yuzalar ================= */
+html[data-theme="dark"][data-skin="neon"]{
+  --cream:#0E0A1C; --bg:#1E1838; --field:#282145; --text:#FFFFFF; --hint:#D6D0F0; --link:#FFFFFF;
+  --line:rgba(214,208,240,.26); --on-navy:#FFFFFF;
+  --glow:0 0 18px rgba(183,148,255,.35),0 6px 16px rgba(124,58,237,.3);
+  --shadow:0 10px 28px rgba(0,0,0,.5),0 0 0 1px rgba(214,208,240,.10);
+}
+html[data-theme="dark"][data-skin="neon"] .seg button.on{background:#2A1F52;border-color:#B794FF}
+
+/* ================= 🧭 PASTKI MENYU: «Gradient» — butun menyu binafsha-pushti gradient, tanlangan bo'lim oq doirada.
+   Ranglar to'q: oq yozuv gradientning hamma joyida aniq o'qiladi (kontrast 5.5+), yozuv va ikonka katta ================= */
+.nav{border-radius:calc(28px*var(--rk));padding:8px 6px;border:0;
+  background:linear-gradient(100deg,#5B21B6,#7E22CE 50%,#BE185D);
+  box-shadow:0 16px 36px rgba(126,34,206,.45),inset 0 1px 0 rgba(255,255,255,.22)}
+.tab span:not(.svg){line-height:1.1}
+.tab{color:#fff;background:none;box-shadow:none;padding:5px 1px 7px;gap:3px;font-size:13px;font-weight:800}
+.tab .svg{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;transition:background .2s,color .2s}
+.tab .svg svg{width:26px;height:26px}
+.tab.on{background:none;box-shadow:none;color:#fff}
+.tab.on .svg{background:#fff;color:#5B21B6;box-shadow:0 6px 16px rgba(0,0,0,.3)}
+.tab.on span:not(.svg){text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px}
+.nb{background:#FFD60A;color:#1A1035;box-shadow:none;right:calc(50% - 29px);font-weight:900}
+.nav.few .tab{font-size:14.5px}
+.nav.few .tab .svg{width:48px;height:48px}
+
+/* ================= 👓 O'qish qulayligi: mayda yozuvlar kattaroq (keksa foydalanuvchilar uchun) ================= */
+body{font-size:16px}
+label{font-size:14px;font-weight:700}
+.row .sub,.stt .cnt{font-size:13.5px}
+.pprice small,.tile small,.stat span,.stat small,.tag,.cpbar .nm small,.dock .sm small,.stories .st{font-size:12.5px}
+.chart .v,.chart .l{font-size:12px}
+.themebtn span:not(.svg){font-size:12px}
+.dock .sm small{opacity:.9}
+input::placeholder,textarea::placeholder{color:var(--hint);opacity:.85}
+/* menyu kattalashgani uchun pastki «Yaratish» paneli biroz yuqoriroq */
+.bar{bottom:calc(102px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+body.has-bar{padding-bottom:calc(206px + env(safe-area-inset-bottom))}
