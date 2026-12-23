@@ -520,7 +520,7 @@ label{font-size:14px;font-weight:700}
 .themebtn span:not(.svg){font-size:12px}
 .dock .sm small{opacity:.9}
 input::placeholder,textarea::placeholder{color:var(--hint);opacity:.85}
-/* menyu kattalashgani uchun pastki «Yaratish» paneli biroz yuqoriroq */
-.bar{bottom:calc(108px + env(safe-area-inset-bottom))}
+/* menyu kattalashgani uchun pastki «Yaratish» paneli yuqoriroq: menyu bilan orasida ~16px bo'sh joy */
+.bar{bottom:calc(118px + env(safe-area-inset-bottom))}
 body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
-body.has-bar{padding-bottom:calc(212px + env(safe-area-inset-bottom))}
+body.has-bar{padding-bottom:calc(222px + env(safe-area-inset-bottom))}
