@@ -28,6 +28,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 import config
 import database
 import kirim
+import kirim_check
 import moysklad_api as api
 from .common import IsAdmin, choice_kb, esc
 
@@ -102,6 +103,12 @@ async def process_image(bot: Bot, gm, image_b64: str, media_type: str) -> str | 
          "caption": gm.text, "comment": "", "inv": inv, "picks": {}, "skipped": set(), "org": org, "store": store,
          "done": None, "busy": False, "msgs": [], "pending": None, "note_offer": False}
     s["matched"] = await kirim.match(inv["rows"])
+    try:
+        s["dups"] = kirim_check.duplicates(inv, image_b64, sid)
+        kirim_check.remember_image(image_b64, sid)
+    except Exception:
+        logger.exception("Dublikat tekshiruvi ishlamadi")
+        s["dups"] = []
     _SESS[sid] = s
     database.kirim_log_save(sid, chat_id=gm.chat_id, message_id=gm.message_id, link=link, sender=gm.sender_name,
                             supplier=inv["supplier"], number=inv["number"], inv_date=inv["date"],
@@ -156,6 +163,8 @@ def _view(s: dict) -> tuple[str, object]:
                 f"📦 {esc((s['store'] or {}).get('name', '⚠️ ombor tanlanmagan'))}")
     if s["comment"]:
         head.append(f"💬 Izoh: <i>{esc(s['comment'])}</i>")
+    if s.get("dups"):
+        head.append("🔁 <b>Diqqat, takror bo'lishi mumkin:</b>\n" + "\n".join(f"• {esc(d)}" for d in s["dups"]))
 
     body = []
     for i, (r, m) in enumerate(zip(inv["rows"], s["matched"], strict=False)):
@@ -175,6 +184,13 @@ def _view(s: dict) -> tuple[str, object]:
              + (f" (nakladnoyda jami {kirim.fmt(inv['grand_total'])})" if inv.get("grand_total") else "")]
     if inv["warnings"]:
         parts.append("⚠️ <b>Tekshiring:</b>\n" + "\n".join(f"• {esc(w)}" for w in inv["warnings"][:5]))
+    try:
+        changes = kirim_check.price_changes(ready, inv.get("supplier", ""))
+    except Exception:
+        logger.exception("Narx tekshiruvi ishlamadi")
+        changes = []
+    if changes:
+        parts.append("💲 <b>Narx o'zgargan:</b>\n" + "\n".join(f"• {esc(c)}" for c in changes[:8]))
 
     if s["done"]:
         parts.append(s["done"])
@@ -425,6 +441,10 @@ async def cb_confirm(callback: CallbackQuery):
                  f"Tasdiqladi: {esc(callback.from_user.full_name)}")
     database.kirim_log_save(s["sid"], status="tasdiqlandi", enter_name=name, total=total,
                             user_name=callback.from_user.full_name, comment=s["comment"])
+    try:
+        kirim_check.remember_prices(items, s["inv"].get("supplier", ""))
+    except Exception:
+        logger.exception("Narxlarni eslab qolib bo'lmadi")
     database.save_document(callback.from_user.id, "enter", doc.get("id", ""), name)
     await _refresh(callback.bot, s)
 

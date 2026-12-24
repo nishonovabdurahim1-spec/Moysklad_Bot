@@ -328,6 +328,8 @@ GROUP_CATCHUP_HOURS = float(os.getenv("GROUP_CATCHUP_HOURS", "6") or 6)
 
 # --- Snabjeniya: guruhga tashlangan postavshik nakladnoylari -> Оприходование (kirim.py, handlers/kirim.py) ---
 # Guruhni shaxsiy profilingiz o'qiydi (user_reader.py); guruh botdagi /kirim_guruh bilan tanlanadi yoki shu yerda ID bilan.
+# Nakladnoydagi tovar narxi oldingi tasdiqlangan narxdan shuncha foizdan ko'p farq qilsa kartochkada ko'rsatiladi
+KIRIM_PRICE_ALERT_PCT = float(os.getenv("KIRIM_PRICE_ALERT_PCT", "5") or 5)
 KIRIM_CHATS = {int(x) for x in os.getenv("KIRIM_CHATS", "").replace(" ", "").split(",") if x.lstrip("-").isdigit()}
 # Nakladnoy kartochkasi kimga boradi: bo'sh = barcha ADMIN_IDS (tugmalar faqat adminlarda ishlaydi)
 KIRIM_NOTIFY_IDS = _get_admin_ids(os.getenv("KIRIM_NOTIFY_IDS", "")) or ADMIN_IDS
