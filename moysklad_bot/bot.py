@@ -23,6 +23,7 @@ import backup
 import balance
 import daily_summary
 import debt_report
+import log_mask
 import makro_orders
 import salesdoc_daily
 import salesdoc_sync
@@ -40,6 +41,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
 )
+log_mask.install()          # webhook secret, tokenlar va kalitlar logga «***» bo'lib yoziladi
 logger = logging.getLogger("bot")
 
 
