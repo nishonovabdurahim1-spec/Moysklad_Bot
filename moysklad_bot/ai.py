@@ -159,7 +159,33 @@ def _user_message(status: int, raw: str, prov: str = "anthropic") -> str:
         return f"AI modeli yoki manzili topilmadi. Render'dagi {model_env}" + (" va OPENAI_BASE_URL" if prov == "openai" else "") + " ni tekshiring."
     if status == 413:
         return "Rasm juda katta. Kichikroq (siqilgan) rasm yuboring."
-    return "AI so'rovida xatolik yuz berdi."
+    if "location is not supported" in low or "user location" in low:
+        return (f"{label(prov)} sizning hududingizdan ishlamaydi (xizmat cheklovi, HTTP {status}). "
+                "Boshqa xizmat kaliti kerak.")
+    return f"AI so'rovida xatolik: {label(prov)} ({model_name(prov)}), HTTP {status}" + (f": {_detail(raw)}" if _detail(raw) else "")
+
+
+def _detail(raw: str) -> str:
+    """Xizmat qaytargan xato matni (qisqa, kalitlarsiz) — sababini foydalanuvchi ko'rsin."""
+    msg = ""
+    try:
+        data = json.loads(raw)
+        err = data.get("error") if isinstance(data, dict) else None
+        if isinstance(err, dict):
+            msg = str(err.get("message") or err.get("status") or "")
+        elif err:
+            msg = str(err)
+        elif isinstance(data, dict):
+            msg = str(data.get("message") or data.get("detail") or "")
+    except (ValueError, AttributeError):
+        msg = raw if raw and not raw.lstrip().startswith("<") else ""
+    msg = " ".join(msg.split())[:180]
+    try:
+        import log_mask
+        msg = log_mask.mask(msg)
+    except Exception:
+        pass
+    return msg
 
 
 async def _post(url: str, headers: dict, body: dict) -> tuple[int, str, str | None]:
@@ -284,7 +310,11 @@ async def _whisper(url: str, key: str, model: str, data: bytes, mime: str) -> st
             status, raw = resp.status, await resp.text()
     if status >= 400:
         logger.error("Ovoz -> matn xato %s: %s", status, raw[:300])
-        raise AIError(_user_message(status, raw, "openai").replace("OPENAI_API_KEY", "VOICE_API_KEY"))
+        host = urlparse(url).hostname or url
+        if status in (401, 403):
+            raise AIError(f"Ovoz ({host}): kalit noto'g'ri yoki ruxsat yo'q (HTTP {status}). .env dagi kalitni tekshiring.")
+        d = _detail(raw)
+        raise AIError(f"Ovoz ({host}, {model}): HTTP {status}" + (f": {d}" if d else ""))
     try:
         return str(json.loads(raw).get("text") or "").strip()
     except ValueError as e:
@@ -311,8 +341,33 @@ async def transcribe(data: bytes, mime: str = "audio/ogg") -> str:
     status, raw, _ = await _post(GEMINI_URL.format(model=config.GEMINI_MODEL), headers, body)
     if status >= 400:
         logger.error("Gemini ovoz xato %s: %s", status, raw[:300])
-        raise AIError(_user_message(status, raw, "gemini"))
+        raise AIError("Ovoz (Gemini): " + _user_message(status, raw, "gemini"))
     try:
         return _text_gemini(json.loads(raw)).strip()
     except ValueError as e:
         raise AIError("Ovozli xabar javobini o'qib bo'lmadi.") from e
+
+
+async def voice_ping() -> str:
+    """Ovoz xizmati kaliti va modeli ishlashini tekshiradi (/oqish). Muvaffaqiyatli bo'lsa tavsif, aks holda AIError."""
+    backend = voice_backend()
+    if backend is None:
+        raise AIError("kalit yo'q (GEMINI_API_KEY yoki VOICE_API_KEY kerak)")
+    if backend == "gemini":
+        headers = {"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"}
+        body = {"contents": [{"role": "user", "parts": [{"text": "ping"}]}], "generationConfig": {"maxOutputTokens": 5}}
+        status, raw, _ = await _post(GEMINI_URL.format(model=config.GEMINI_MODEL), headers, body)
+        if status >= 400:
+            raise AIError(_user_message(status, raw, "gemini"))
+        return f"Gemini ({config.GEMINI_MODEL}) ishlayapti"
+    base, key, model = ((config.VOICE_BASE_URL, config.VOICE_API_KEY, config.VOICE_MODEL) if backend == "whisper"
+                        else (config.OPENAI_BASE_URL, config.OPENAI_API_KEY, "whisper-1"))
+    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+        async with session.get(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"}) as resp:
+            status, raw = resp.status, await resp.text()
+    host = urlparse(base).hostname or base
+    if status in (401, 403):
+        raise AIError(f"{host}: kalit noto'g'ri yoki ruxsat yo'q (HTTP {status})")
+    if status >= 400:
+        raise AIError(f"{host}: HTTP {status}" + (f": {_detail(raw)}" if _detail(raw) else ""))
+    return f"Whisper ({host}, {model}) ishlayapti"

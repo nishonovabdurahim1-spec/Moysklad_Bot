@@ -661,10 +661,12 @@ async def cmd_status(message: Message):
             lines.append(f"🧠 {name}: ✅ oxirgi marta {_ago(st['t'])} ishladi")
         else:
             lines.append(f"🧠 {name}: ❌ {_ago(st['t'])}: {esc(st['error'])}")
-    vb = ai.voice_backend()
-    lines.append("🎤 Ovozli xabarlar: " + ({"whisper": "✅ Whisper (VOICE_API_KEY)", "gemini": "✅ Gemini",
-                                           "openai": "✅ OpenAI Whisper"}.get(vb) if vb else
-                                          "❌ kalit yo'q (GEMINI_API_KEY yoki VOICE_API_KEY kerak)"))
+    try:
+        lines.append(f"🎤 Ovozli xabarlar: ✅ {esc(await ai.voice_ping())}")
+    except ai.AIError as e:
+        lines.append(f"🎤 Ovozli xabarlar: ❌ {esc(e)}")
+    except Exception as e:
+        lines.append(f"🎤 Ovozli xabarlar: ❌ tekshirib bo'lmadi ({esc(e)})")
     lines.append(f"⚙️ Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}")
     try:
         lines.append(f"🧪 AI sinovi: ✅ {esc(await ai.ping())}")
