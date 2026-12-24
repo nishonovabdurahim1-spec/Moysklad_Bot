@@ -26,6 +26,11 @@ def env(monkeypatch):
     monkeypatch.setattr(config, "VOICE_API_KEY", "")
     monkeypatch.setattr(config, "GEMINI_API_KEY", "")
     monkeypatch.setattr(config, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(config, "VOICE_CHAIN", "")
+    monkeypatch.setattr(config, "VOICE_CHAT_MODEL", "")
+    monkeypatch.setattr(config, "GEMINI_VOICE_MODELS", "")
+    monkeypatch.setattr(ai, "VOICE_RETRY_DELAYS", (0, 0))
+    ai._VOICE_SKIP.clear()
     monkeypatch.setattr(go, "watched_chats", lambda: {GROUP})
     import kirim
     monkeypatch.setattr(kirim, "watched_chats", lambda: set())
@@ -47,13 +52,13 @@ def test_backend_order(monkeypatch):
     assert ai.voice_backend() is None
     monkeypatch.setattr(config, "OPENAI_API_KEY", "k")
     monkeypatch.setattr(config, "OPENAI_BASE_URL", "https://anymodel.org/v1")
-    assert ai.voice_backend() is None                               # AnyModel kabi shlyuzda Whisper bo'lmasligi mumkin
-    monkeypatch.setattr(config, "OPENAI_BASE_URL", "https://api.openai.com/v1")
-    assert ai.voice_backend() == "openai"
+    assert ai.voice_backends() == ["chat"] and ai.voice_chat_model() == "ag/gemini-3-flash"
     monkeypatch.setattr(config, "GEMINI_API_KEY", "g")
-    assert ai.voice_backend() == "gemini"
+    assert ai.voice_backends() == ["chat", "gemini"]
     monkeypatch.setattr(config, "VOICE_API_KEY", "v")
-    assert ai.voice_backend() == "whisper"
+    assert ai.voice_backends() == ["whisper", "chat", "gemini"]
+    monkeypatch.setattr(config, "VOICE_CHAIN", "gemini,chat")
+    assert ai.voice_backends() == ["gemini", "chat"]
 
 
 def test_gemini_transcribe(monkeypatch):
@@ -119,3 +124,54 @@ def test_status_shows_voice_error(monkeypatch):
     m = SimpleNamespace(answer=AsyncMock())
     run(guruh.cmd_status(m))
     assert "Ovozli xabarlar: ❌ HTTP 400: yomon" in m.answer.await_args.args[0]
+
+
+def test_anymodel_chat_audio_used_first(monkeypatch):
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "k")
+    monkeypatch.setattr(config, "OPENAI_BASE_URL", "https://anymodel.org/v1")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "g")
+    monkeypatch.setattr(ai, "_to_mp3", AsyncMock(return_value=None))
+    post = AsyncMock(return_value=(200, json.dumps({"choices": [{"message": {"content": "Пломбир 5"}}]}), None))
+    monkeypatch.setattr(ai, "_post", post)
+    assert run(ai.transcribe(b"OggS", "audio/ogg")) == "Пломбир 5"
+    url, _, body = post.await_args.args
+    assert url == "https://anymodel.org/v1/chat/completions" and body["model"] == "ag/gemini-3-flash"
+    part = body["messages"][0]["content"][1]
+    assert part["type"] == "input_audio" and part["input_audio"]["format"] == "ogg"
+
+
+def test_chat_unsupported_falls_back_to_gemini_and_is_skipped(monkeypatch):
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "k")
+    monkeypatch.setattr(config, "OPENAI_BASE_URL", "https://anymodel.org/v1")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "g")
+    monkeypatch.setattr(ai, "_to_mp3", AsyncMock(return_value=b"mp3"))
+    gem_ok = (200, json.dumps({"candidates": [{"content": {"parts": [{"text": "Эскимо 3"}]}}]}), None)
+    post = AsyncMock(side_effect=[(400, json.dumps({"error": {"message": "audio not supported"}}), None), gem_ok, gem_ok])
+    monkeypatch.setattr(ai, "_post", post)
+    assert run(ai.transcribe(b"OggS")) == "Эскимо 3"
+    assert "chat" in ai._VOICE_SKIP
+    assert run(ai.transcribe(b"OggS")) == "Эскимо 3"                 # chat endi sinalmaydi
+    assert post.await_count == 3
+
+
+def test_gemini_busy_retries_then_second_model(monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "g")
+    busy = (503, json.dumps({"error": {"message": "This model is currently experiencing high demand."}}), None)
+    ok = (200, json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}), None)
+    post = AsyncMock(side_effect=[busy, busy, busy, ok])
+    monkeypatch.setattr(ai, "_post", post)
+    assert run(ai.transcribe(b"x")) == "ok"
+    urls = [c.args[0] for c in post.await_args_list]
+    assert config.GEMINI_MODEL in urls[0] and "gemini-flash-lite-latest" in urls[3]
+
+
+def test_voice_ping_lists_each(monkeypatch):
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "k")
+    monkeypatch.setattr(config, "OPENAI_BASE_URL", "https://anymodel.org/v1")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "g")
+    busy = (503, json.dumps({"error": {"message": "busy"}}), None)
+    post = AsyncMock(side_effect=[(200, json.dumps({"choices": [{"message": {"content": ""}}]}), None)] + [busy] * 6)
+    monkeypatch.setattr(ai, "_post", post)
+    out = run(ai.voice_ping())
+    assert out.startswith("✅ anymodel.org (ag/gemini-3-flash)") and "❌ Gemini" in out
+    assert post.await_args_list[0].args[2]["messages"][0]["content"][1]["input_audio"]["format"] == "wav"

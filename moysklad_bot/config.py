@@ -69,6 +69,12 @@ AI_FALLBACK = os.getenv("AI_FALLBACK", "").strip().lower()
 VOICE_API_KEY = os.getenv("VOICE_API_KEY", "").strip()
 VOICE_BASE_URL = os.getenv("VOICE_BASE_URL", "https://api.groq.com/openai/v1").strip().rstrip("/")
 VOICE_MODEL = os.getenv("VOICE_MODEL", "whisper-large-v3").strip()
+# Ovoz xizmatlari tartibi (vergul bilan): whisper,chat,gemini,openai. Bo'sh = shu tartibda, kaliti borlari
+VOICE_CHAIN = os.getenv("VOICE_CHAIN", "").strip().lower()
+# «chat» (asosiy OpenAI-mos xizmat, masalan AnyModel) uchun ovoz qabul qiladigan model; bo'sh = AnyModel'da ag/gemini-3-flash
+VOICE_CHAT_MODEL = os.getenv("VOICE_CHAT_MODEL", "").strip()
+# Gemini'da ovoz uchun modellar (birinchisi band bo'lsa keyingisi); bo'sh = GEMINI_MODEL, gemini-flash-lite-latest
+GEMINI_VOICE_MODELS = os.getenv("GEMINI_VOICE_MODELS", "").strip()
 
 AI_KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}
 

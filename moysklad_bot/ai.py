@@ -285,19 +285,66 @@ async def ping(prov: str | None = None) -> str:
 
 
 # ---------------------------------------------------------------- ovoz -> matn
+# Bir nechta xizmat navbat bilan sinab ko'riladi (VOICE_CHAIN, bo'sh = avtomatik):
+#   whisper — VOICE_API_KEY (Groq / OpenAI Whisper, /audio/transcriptions)
+#   chat    — asosiy OpenAI-mos xizmat (masalan AnyModel) ovoz qabul qiladigan model bilan (VOICE_CHAT_MODEL)
+#   gemini  — GEMINI_API_KEY, GEMINI_VOICE_MODELS (band bo'lsa qayta urinadi, keyin keyingi model)
+#   openai  — rasmiy OpenAI kaliti bo'lsa whisper-1
 _TRANSCRIBE_PROMPT = ("Bu ovozli xabarni so'zma-so'z matnga yoz (o'zbek, rus yoki aralash tilda bo'lishi mumkin). "
                       "Faqat aytilgan gaplarni yoz, izoh qo'shma. Raqamlarni raqam bilan yoz.")
+_VOICE_NAMES = {"whisper": "Whisper", "chat": "OpenAI-mos", "gemini": "Gemini", "openai": "OpenAI Whisper"}
+_VOICE_SKIP: dict[str, float] = {}          # xizmat -> shu vaqtgacha ishlatilmaydi (ovoz qabul qilmasligi aniqlangan)
+_SKIP_SEC = 6 * 3600
+VOICE_RETRY_DELAYS = (2.0, 5.0)
+
+
+def _official_openai() -> bool:
+    return (urlparse(config.OPENAI_BASE_URL).hostname or "") == "api.openai.com"
+
+
+def voice_chat_model() -> str:
+    if config.VOICE_CHAT_MODEL:
+        return config.VOICE_CHAT_MODEL
+    host = urlparse(config.OPENAI_BASE_URL).hostname or ""
+    return "ag/gemini-3-flash" if host.endswith("anymodel.org") else "gpt-4o-audio-preview"
+
+
+def _gemini_voice_models() -> list[str]:
+    raw = config.GEMINI_VOICE_MODELS or f"{config.GEMINI_MODEL},gemini-flash-lite-latest"
+    out = []
+    for m in raw.split(","):
+        m = m.strip()
+        if m and m not in out:
+            out.append(m)
+    return out
+
+
+def voice_backends() -> list[str]:
+    """Ovoz uchun sinab ko'riladigan xizmatlar tartibi (kaliti borlari)."""
+    have = {"whisper": bool(config.VOICE_API_KEY), "chat": bool(config.OPENAI_API_KEY),
+            "gemini": bool(config.GEMINI_API_KEY), "openai": bool(config.OPENAI_API_KEY) and _official_openai()}
+    if config.VOICE_CHAIN:
+        order = [x.strip() for x in config.VOICE_CHAIN.split(",") if x.strip() in have]
+    else:
+        order = ["whisper", "chat", "gemini", "openai"]
+    return [b for b in order if have[b]]
 
 
 def voice_backend() -> str | None:
-    """Ovozni matnga aylantirish uchun qaysi xizmat ishlatiladi: whisper / gemini / openai yoki None (kalit yo'q)."""
-    if config.VOICE_API_KEY:
-        return "whisper"
-    if config.GEMINI_API_KEY:
-        return "gemini"
-    if config.OPENAI_API_KEY and (urlparse(config.OPENAI_BASE_URL).hostname or "") == "api.openai.com":
-        return "openai"
-    return None
+    """Birinchi navbatdagi ovoz xizmati yoki None (kalit yo'q)."""
+    b = voice_backends()
+    return b[0] if b else None
+
+
+def voice_label(backend: str) -> str:
+    if backend == "chat":
+        host = urlparse(config.OPENAI_BASE_URL).hostname or ""
+        return f"{host or 'OpenAI-mos'} ({voice_chat_model()})"
+    if backend == "gemini":
+        return f"Gemini ({', '.join(_gemini_voice_models())})"
+    if backend == "whisper":
+        return f"Whisper ({urlparse(config.VOICE_BASE_URL).hostname}, {config.VOICE_MODEL})"
+    return _VOICE_NAMES.get(backend, backend)
 
 
 async def _whisper(url: str, key: str, model: str, data: bytes, mime: str) -> str:
@@ -314,54 +361,154 @@ async def _whisper(url: str, key: str, model: str, data: bytes, mime: str) -> st
         if status in (401, 403):
             raise AIError(f"Ovoz ({host}): kalit noto'g'ri yoki ruxsat yo'q (HTTP {status}). .env dagi kalitni tekshiring.")
         d = _detail(raw)
-        raise AIError(f"Ovoz ({host}, {model}): HTTP {status}" + (f": {d}" if d else ""))
+        raise _VoiceError(f"Ovoz ({host}, {model}): HTTP {status}" + (f": {d}" if d else ""), status)
     try:
         return str(json.loads(raw).get("text") or "").strip()
     except ValueError as e:
         raise AIError("Ovozli xabar javobini o'qib bo'lmadi.") from e
 
 
-async def transcribe(data: bytes, mime: str = "audio/ogg") -> str:
-    """Ovozli xabarni matnga aylantiradi. Kalit bo'lmasa yoki xato bo'lsa AIError."""
-    backend = voice_backend()
-    if backend is None:
-        raise AIError("Ovozli xabarni o'qish uchun kalit yo'q: GEMINI_API_KEY (Google AI Studio) yoki "
-                      "VOICE_API_KEY (Groq / OpenAI Whisper) kerak.")
-    if backend == "whisper":
-        return await _whisper(config.VOICE_BASE_URL.rstrip("/") + "/audio/transcriptions", config.VOICE_API_KEY,
-                              config.VOICE_MODEL, data, mime)
-    if backend == "openai":
-        return await _whisper(config.OPENAI_BASE_URL.rstrip("/") + "/audio/transcriptions", config.OPENAI_API_KEY,
-                              "whisper-1", data, mime)
+class _VoiceError(AIError):
+    def __init__(self, msg: str, status: int = 0):
+        super().__init__(msg)
+        self.status = status
+
+
+async def _to_mp3(data: bytes) -> bytes | None:
+    """ffmpeg bo'lsa ogg/opus -> mp3 (ko'p chat modellari faqat mp3/wav qabul qiladi). Bo'lmasa None."""
+    import shutil
+    if not shutil.which("ffmpeg"):
+        return None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "mp3", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, _ = await asyncio.wait_for(proc.communicate(data), timeout=60)
+        return out if proc.returncode == 0 and out else None
+    except Exception:
+        logger.warning("ffmpeg bilan ovozni aylantirib bo'lmadi", exc_info=True)
+        return None
+
+
+async def _chat_audio(data: bytes, fmt: str, max_tokens: int = 2000) -> str:
     import base64
-    headers = {"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"}
-    body = {"contents": [{"role": "user", "parts": [
-        {"inline_data": {"mime_type": mime or "audio/ogg", "data": base64.b64encode(data).decode()}},
-        {"text": _TRANSCRIBE_PROMPT}]}], "generationConfig": {"temperature": 0}}
-    status, raw, _ = await _post(GEMINI_URL.format(model=config.GEMINI_MODEL), headers, body)
+    url = _openai_url()
+    headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}", "content-type": "application/json"}
+    body = {"model": voice_chat_model(),
+            ("max_completion_tokens" if _official_openai() else "max_tokens"): max_tokens,
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": _TRANSCRIBE_PROMPT},
+                {"type": "input_audio", "input_audio": {"data": base64.b64encode(data).decode(), "format": fmt}}]}]}
+    status, raw, _ = await _post(url, headers, body)
     if status >= 400:
-        logger.error("Gemini ovoz xato %s: %s", status, raw[:300])
-        raise AIError("Ovoz (Gemini): " + _user_message(status, raw, "gemini"))
+        logger.error("Ovoz (chat) xato %s: %s", status, raw[:300])
+        d = _detail(raw)
+        raise _VoiceError(f"Ovoz ({voice_label('chat')}): HTTP {status}" + (f": {d}" if d else ""), status)
+    try:
+        return _text_openai(json.loads(raw)).strip()
+    except ValueError as e:
+        raise AIError("Ovozli xabar javobini o'qib bo'lmadi.") from e
+
+
+async def _chat_transcribe(data: bytes, mime: str) -> str:
+    mp3 = await _to_mp3(data) if "mpeg" not in (mime or "") and "mp3" not in (mime or "") else data
+    if mp3:
+        return await _chat_audio(mp3, "mp3")
+    return await _chat_audio(data, "ogg" if "ogg" in (mime or "ogg") else (mime or "ogg").split("/")[-1])
+
+
+async def _gemini_once(model: str, parts: list[dict], max_tokens: int | None = None) -> str:
+    headers = {"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"}
+    body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0}}
+    if max_tokens:
+        body["generationConfig"]["maxOutputTokens"] = max_tokens
+    status, raw, _ = await _post(GEMINI_URL.format(model=model), headers, body)
+    if status >= 400:
+        logger.error("Gemini ovoz xato %s (%s): %s", status, model, raw[:300])
+        msg = _user_message(status, raw, "gemini").replace(f"({config.GEMINI_MODEL})", f"({model})")
+        raise _VoiceError(msg, status)
+    if max_tokens == 5:                                    # tekshiruv: javob kelganining o'zi yetarli
+        return ""
     try:
         return _text_gemini(json.loads(raw)).strip()
     except ValueError as e:
         raise AIError("Ovozli xabar javobini o'qib bo'lmadi.") from e
 
 
-async def voice_ping() -> str:
-    """Ovoz xizmati kaliti va modeli ishlashini tekshiradi (/oqish). Muvaffaqiyatli bo'lsa tavsif, aks holda AIError."""
-    backend = voice_backend()
-    if backend is None:
-        raise AIError("kalit yo'q (GEMINI_API_KEY yoki VOICE_API_KEY kerak)")
-    if backend == "gemini":
-        headers = {"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"}
-        body = {"contents": [{"role": "user", "parts": [{"text": "ping"}]}], "generationConfig": {"maxOutputTokens": 5}}
-        status, raw, _ = await _post(GEMINI_URL.format(model=config.GEMINI_MODEL), headers, body)
-        if status >= 400:
-            raise AIError(_user_message(status, raw, "gemini"))
-        return f"Gemini ({config.GEMINI_MODEL}) ishlayapti"
-    base, key, model = ((config.VOICE_BASE_URL, config.VOICE_API_KEY, config.VOICE_MODEL) if backend == "whisper"
-                        else (config.OPENAI_BASE_URL, config.OPENAI_API_KEY, "whisper-1"))
+async def _gemini_transcribe(data: bytes, mime: str, ping: bool = False) -> str:
+    import base64
+    parts = [{"text": "ping"}] if ping else [
+        {"inline_data": {"mime_type": mime or "audio/ogg", "data": base64.b64encode(data).decode()}},
+        {"text": _TRANSCRIBE_PROMPT}]
+    errors: list[str] = []
+    status = 0
+    for model in _gemini_voice_models():
+        for attempt in range(len(VOICE_RETRY_DELAYS) + 1):
+            try:
+                return await _gemini_once(model, parts, 5 if ping else None)
+            except _VoiceError as e:
+                status = e.status
+                if e.status in _RETRY_STATUS and attempt < len(VOICE_RETRY_DELAYS):
+                    await asyncio.sleep(VOICE_RETRY_DELAYS[attempt])
+                    continue
+                errors.append(str(e))
+                if e.status in (401, 403):
+                    raise _VoiceError("Ovoz (Gemini): " + str(e), e.status) from e
+                break                                       # keyingi model
+    raise _VoiceError("Ovoz (Gemini): " + " | ".join(errors), status)
+
+
+async def _run_backend(backend: str, data: bytes, mime: str) -> str:
+    if backend == "whisper":
+        return await _whisper(config.VOICE_BASE_URL.rstrip("/") + "/audio/transcriptions", config.VOICE_API_KEY,
+                              config.VOICE_MODEL, data, mime)
+    if backend == "openai":
+        return await _whisper(config.OPENAI_BASE_URL.rstrip("/") + "/audio/transcriptions", config.OPENAI_API_KEY,
+                              "whisper-1", data, mime)
+    if backend == "chat":
+        return await _chat_transcribe(data, mime)
+    return await _gemini_transcribe(data, mime)
+
+
+async def transcribe(data: bytes, mime: str = "audio/ogg") -> str:
+    """Ovozli xabarni matnga aylantiradi: xizmatlar navbat bilan, biri ishlamasa keyingisi. Hammasi ishlamasa AIError."""
+    backends = voice_backends()
+    if not backends:
+        raise AIError("Ovozli xabarni o'qish uchun kalit yo'q: GEMINI_API_KEY (Google AI Studio) yoki "
+                      "VOICE_API_KEY (Groq / OpenAI Whisper) kerak.")
+    errors: list[str] = []
+    now = time.time()
+    for b in backends:
+        if _VOICE_SKIP.get(b, 0) > now and len(backends) > 1:
+            continue
+        try:
+            text = await _run_backend(b, data, mime)
+            logger.info("Ovozli xabar o'qildi: %s", voice_label(b))
+            return text
+        except AIError as e:
+            errors.append(str(e))
+            if isinstance(e, _VoiceError) and e.status in (400, 404, 415, 422) and b == "chat":
+                _VOICE_SKIP[b] = now + _SKIP_SEC              # model ovoz qabul qilmaydi — 6 soat sinalmaydi
+            logger.warning("Ovoz xizmati %s ishlamadi: %s", b, e)
+    raise AIError("; ".join(errors) if errors else "Ovoz xizmatlari vaqtincha o'tkazib yuborilgan.")
+
+
+def _silent_wav(ms: int = 300) -> bytes:
+    import struct
+    rate, n = 8000, 8000 * ms // 1000
+    pcm = b"\x00\x00" * n
+    return (b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data" + struct.pack("<I", len(pcm)) + pcm)
+
+
+async def _ping_backend(b: str) -> None:
+    if b == "gemini":
+        await _gemini_transcribe(b"", "", ping=True)
+        return
+    if b == "chat":
+        await _chat_audio(_silent_wav(), "wav", max_tokens=20)
+        return
+    base, key = ((config.VOICE_BASE_URL, config.VOICE_API_KEY) if b == "whisper" else (config.OPENAI_BASE_URL, config.OPENAI_API_KEY))
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         async with session.get(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"}) as resp:
             status, raw = resp.status, await resp.text()
@@ -370,4 +517,22 @@ async def voice_ping() -> str:
         raise AIError(f"{host}: kalit noto'g'ri yoki ruxsat yo'q (HTTP {status})")
     if status >= 400:
         raise AIError(f"{host}: HTTP {status}" + (f": {_detail(raw)}" if _detail(raw) else ""))
-    return f"Whisper ({host}, {model}) ishlayapti"
+
+
+async def voice_ping() -> str:
+    """Har bir ovoz xizmatini tekshiradi (/oqish). Kamida bittasi ishlasa holat satri, hech biri ishlamasa AIError."""
+    backends = voice_backends()
+    if not backends:
+        raise AIError("kalit yo'q (GEMINI_API_KEY yoki VOICE_API_KEY kerak)")
+    parts, ok = [], 0
+    for b in backends:
+        try:
+            await _ping_backend(b)
+            parts.append(f"✅ {voice_label(b)}")
+            ok += 1
+            _VOICE_SKIP.pop(b, None)
+        except AIError as e:
+            parts.append(f"❌ {voice_label(b) if b != 'gemini' else 'Gemini'}: {e}")
+    if not ok:
+        raise AIError("; ".join(p[2:] for p in parts) if len(parts) > 1 else parts[0][2:].split(": ", 1)[-1])
+    return " · ".join(parts)

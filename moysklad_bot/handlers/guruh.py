@@ -711,7 +711,7 @@ async def cmd_status(message: Message):
         else:
             lines.append(f"🧠 {name}: ❌ {_ago(st['t'])}: {esc(st['error'])}")
     try:
-        lines.append(f"🎤 Ovozli xabarlar: ✅ {esc(await ai.voice_ping())}")
+        lines.append(f"🎤 Ovozli xabarlar: {esc(await ai.voice_ping())}")
     except ai.AIError as e:
         lines.append(f"🎤 Ovozli xabarlar: ❌ {esc(e)}")
     except Exception as e:
