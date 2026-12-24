@@ -339,7 +339,8 @@ async def _alert_state(bot, n: int, state: str, error: str = "") -> None:
         return
     p["alerted"] = state
     title = "seans ishlamayapti" if state == "unauthorized" else "ulanishda xato"
-    hint = ("telegram_login.py bilan yangi seans satrini oling va .env dagi TG_SESSION ni almashtiring."
+    env = "TG_SESSION" if n == 1 else f"TG_SESSION_{n}"
+    hint = (f"telegram_login.py {n} bilan yangi seans oling va .env dagi {env} ni almashtiring."
             if state == "unauthorized" else "Bot o'zi qayta ulanishga urinmoqda. Holat: /oqish")
     await guruh.reader_alert(bot, f"⚠️ <b>{n}-profil{who}: {title}</b>\nGuruh zakazlari va Snabjeniya nakladnoylari "
                                   f"hozir o'qilmayapti.\n{guruh.esc(error)}\n{hint}", key=f"down{n}", throttle=0)

@@ -89,3 +89,14 @@ def test_nothing_watched_sends_nothing(monkeypatch):
     monkeypatch.setattr(go, "watched_chats", lambda: set())
     monkeypatch.setattr(kirim, "watched_chats", lambda: set())
     assert ds.format_report(ds.collect()) == ""
+
+
+def test_session_alert_names_right_env():
+    import asyncio as _a
+    sent = []
+
+    async def send_message(uid, text, **kw):
+        sent.append(text)
+    user_reader._profiles.clear()
+    _a.run(user_reader._alert_state(SimpleNamespace(send_message=send_message), 2, "unauthorized", "x"))
+    assert "telegram_login.py 2" in sent[0] and "TG_SESSION_2 ni almashtiring" in sent[0]
