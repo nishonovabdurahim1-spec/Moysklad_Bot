@@ -21,6 +21,7 @@ from aiohttp import web
 
 import backup
 import balance
+import daily_summary
 import debt_report
 import makro_orders
 import salesdoc_daily
@@ -98,6 +99,7 @@ async def main():
     sd_daily_task = None
     tochka_task = None
     makro_task = None
+    summary_task = None
     try:
         await setup_menu_button(bot)
         try:
@@ -118,6 +120,7 @@ async def main():
         sd_daily_task = asyncio.create_task(salesdoc_daily.loop(bot))  # SalesDoc savdosi -> kunlik otgruzka (SALESDOC_DAILY_MODE)
         tochka_task = asyncio.create_task(tochka_watch.run(bot))       # 07:00 zakaz bermagan tochkalar + yordamchilarga qoldiq
         makro_task = asyncio.create_task(makro_orders.seed_on_start())  # Makro: ma'lum filial va artikullarni bir marta o'rganadi
+        summary_task = asyncio.create_task(daily_summary.daily_loop(bot))  # kechki xulosa: guruh zakazlari + Snabjeniya
         await dp.start_polling(bot)
     finally:
         if balance_task:
@@ -138,6 +141,8 @@ async def main():
             tochka_task.cancel()
         if makro_task:
             makro_task.cancel()
+        if summary_task:
+            summary_task.cancel()
         await runner.cleanup()
         await close_session()
 

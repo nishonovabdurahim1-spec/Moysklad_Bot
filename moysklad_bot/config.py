@@ -319,6 +319,8 @@ GROUP_SKIP_STAFF = os.getenv("GROUP_SKIP_STAFF", "1").strip().lower() not in ("0
 GROUP_MERGE_SEC = max(0, int(os.getenv("GROUP_MERGE_SEC", "45") or 0))
 # Xabar tahrirlansa shuncha soat ichida zakaz qayta tekshiriladi
 GROUP_EDIT_HOURS = float(os.getenv("GROUP_EDIT_HOURS", "12") or 12)
+# Kechki xulosa (guruh zakazlari + Snabjeniya) shu vaqtda, Toshkent; bo'sh = o'chiq. /xulosa — istalgan payt
+GROUP_SUMMARY_AT = os.getenv("GROUP_SUMMARY_AT", "21:00").strip()
 # Har necha soniyada guruhlardagi yangi xabarlar o'zi tekshiriladi (Telegram yangilanishi kelmay qolsa ham o'tkazib yuborilmaydi)
 GROUP_POLL_SEC = max(20, int(os.getenv("GROUP_POLL_SEC", "60") or 60))
 # Bot qayta ishga tushganda oradagi xabarlar shuncha soat ichidagisi o'qiladi (eskiroqlari o'tkazib yuboriladi)

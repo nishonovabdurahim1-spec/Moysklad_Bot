@@ -12,6 +12,7 @@ Bot bilan shaxsiy chatda (faqat admin):
   /guruhlar       — kuzatilayotgan guruhlar, rejim va profil ulanishi holati
   /guruh_tanlash  — profilingizdagi guruhlar ro'yxati, tugma bilan yoqish/o'chirish
   /guruh_lugat    — o'rgatilgan nomlar (guruhdagi nom -> MoySklad mahsuloti); /guruh_lugat_ochir nom
+  /xulosa         — bugungi kun yakuni (har kuni GROUP_SUMMARY_AT da o'zi keladi)
   /oqish          — o'qish holati: profillar, guruhlarda oxirgi xabar, AI oxirgi natijasi va AI sinovi
 """
 import asyncio
@@ -672,3 +673,10 @@ async def cmd_status(message: Message):
     except Exception as e:
         lines.append(f"🧪 AI sinovi: ❌ {esc(e)}")
     await message.answer("\n".join(lines), disable_web_page_preview=True)
+
+
+@router.message(Command("xulosa"))
+async def cmd_summary(message: Message):
+    import daily_summary
+    text = daily_summary.format_report(daily_summary.collect())
+    await message.answer(text or "Kuzatilayotgan guruh yo'q (/guruh_tanlash, /kirim_guruh).", disable_web_page_preview=True)
