@@ -14,9 +14,10 @@ import re
 
 import ai
 import config
+import group_learn
 from database import group_sender_get, group_sender_set, log, order_groups_all, save_document
-from draft_store import apply_defaults, create_draft, resolve_counterparty, resolve_items
-from moysklad_api import create_document, payment_attribute
+from draft_store import _option, apply_defaults, create_draft, resolve_counterparty, resolve_items
+from moysklad_api import MoySkladError, create_document, payment_attribute, search_products
 from order_parser import _extract_json
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,9 @@ SYSTEM_PROMPT = (
     "{\n"
     '  "is_order": true yoki false,\n'
     '  "counterparty": "do\'kon yoki mijoz nomi (xabarda yozilgan bo\'lsa), aks holda bo\'sh satr",\n'
-    '  "items": [{"name": "mahsulot nomi xabardagidek", "quantity": son, "unit": "dona/quti/kg/..."}],\n'
+    '  "counterparty_ms": "katalogdagi aniq kontragent nomi yoki bo\'sh satr",\n'
+    '  "items": [{"name": "mahsulot nomi xabardagidek", "ms_name": "katalogdagi aniq nom yoki bo\'sh satr", '
+    '"quantity": son, "unit": "dona/quti/kg/..."}],\n'
     '  "comment": "manzil, yetkazish vaqti, to\'lov kabi qo\'shimcha ma\'lumot yoki bo\'sh satr"\n'
     "}\n\n"
     "Qoidalar:\n"
@@ -96,6 +99,7 @@ def _normalize(data: dict) -> dict:
     return {
         "is_order": bool(is_order) and bool(items),
         "counterparty": str(data.get("counterparty") or "").strip(),
+        "counterparty_ms": str(data.get("counterparty_ms") or "").strip(),
         "items": items,
         "comment": str(data.get("comment") or "").strip(),
     }
@@ -105,8 +109,9 @@ async def _ask(content: list) -> dict:
     """AI javobi JSON bo'lmasa bir marta qayta so'raladi; yana bo'lmasa AIError (adminga aytiladi —
     avval bunday javob jimgina «buyurtma emas» deb tashlab yuborilardi)."""
     text = ""
+    system = SYSTEM_PROMPT + await group_learn.catalog_prompt()
     for attempt in range(2):
-        text = await ai.ask(SYSTEM_PROMPT, content, max_tokens=2000)   # AIError ko'tarishi mumkin
+        text = await ai.ask(system, content, max_tokens=2500)   # AIError ko'tarishi mumkin
         try:
             return _normalize(_extract_json(text))
         except (ValueError, AttributeError, TypeError) as e:
@@ -148,14 +153,23 @@ async def build_draft(parsed: dict, *, sender_id: int | None, sender_name: str,
     draft["group_source"] = source
 
     name = parsed.get("counterparty") or ""
-    found = await resolve_counterparty(draft, name) if name else False
+    draft["group_cp_text"] = name
+    learned_cp = group_learn.lookup_counterparty(name) if name else None
+    found = False
+    if learned_cp:
+        draft["counterparty_id"], draft["counterparty_name"] = learned_cp["id"], learned_cp["name"]
+        found = True
+    elif parsed.get("counterparty_ms"):
+        found = await resolve_counterparty(draft, parsed["counterparty_ms"])
+    if not found and name:
+        found = await resolve_counterparty(draft, name)
     if not found:
         known = group_sender_get(sender_id) if sender_id else None
         if known:
             draft["counterparty_id"], draft["counterparty_name"] = known["agent_id"], known["agent_name"]
         elif not name and sender_name:
             await resolve_counterparty(draft, sender_name)
-    await resolve_items(draft, parsed.get("items") or [])
+    await resolve_learned(draft, parsed.get("items") or [])
 
     note = [x for x in (parsed.get("comment") or "", f"Telegram: {source}") if x]
     snippet = " ".join((original or "").split())[:300]
@@ -163,6 +177,50 @@ async def build_draft(parsed: dict, *, sender_id: int | None, sender_name: str,
         note.append(f"Xabar: {snippet}")
     draft["comment"] = "\n".join(note)
     return draft_id, draft
+
+
+async def resolve_learned(draft: dict, raw_items: list[dict]) -> None:
+    """Mahsulotlarni moslaydi: 1) siz o'rgatgan lug'at, 2) AI katalogdan tanlagan aniq nom, 3) MoySklad qidiruvi.
+    Topilmaganlarga katalogdan o'xshash nomlar variant qilib qo'shiladi."""
+    prepared, origin = [], {}
+    for raw in raw_items:
+        q = str(raw.get("name") or "").strip()
+        if not q:
+            continue
+        alias = group_learn.lookup(q)
+        ms = str(raw.get("ms_name") or "").strip()
+        if alias:
+            chosen = alias["name"]
+        elif ms and await group_learn.in_catalog(ms):
+            chosen = ms
+        else:
+            chosen = q
+        origin[chosen] = q
+        prepared.append({**raw, "name": chosen})
+    await resolve_items(draft, prepared)
+    draft["learned"] = sum(1 for raw in raw_items if group_learn.lookup(str(raw.get("name") or "")))
+    for u in draft.get("unresolved", []):
+        u["search"] = u["query"]
+        u["query"] = origin.get(u["query"], u["query"])
+        if len(u["options"]) < 3:
+            await _add_suggestions(u)
+
+
+async def _add_suggestions(u: dict) -> None:
+    have = {o["product_id"] for o in u["options"]}
+    for cand in await group_learn.suggestions(u["query"]):
+        if cand["id"] in have or len(u["options"]) >= 5:
+            continue
+        try:
+            rows = await search_products(cand["name"], limit=5)
+        except MoySkladError:
+            continue
+        row = next((r for r in rows if (r.get("name") or "").strip().lower() == cand["name"].strip().lower()), None)
+        if row:
+            opt = _option(row)
+            if opt["product_id"] not in have:
+                u["options"].append(opt)
+                have.add(opt["product_id"])
 
 
 def auto_problems(draft: dict) -> list[str]:
@@ -199,6 +257,11 @@ async def _state_meta() -> dict | None:
 def remember_sender(draft: dict) -> None:
     """Zakaz yaratilgach: guruhda yozgan odam -> kontragent (keyingi safar nomini yozmasa ham topiladi)."""
     uid = draft.get("group_sender_id")
+    if draft.get("counterparty_id") and draft.get("group_cp_text"):
+        try:
+            group_learn.learn_counterparty(draft["group_cp_text"], draft["counterparty_id"], draft.get("counterparty_name") or "")
+        except Exception:
+            logger.exception("Tochka nomini eslab qolib bo'lmadi")
     if uid and draft.get("counterparty_id"):
         try:
             group_sender_set(uid, draft["counterparty_id"], draft.get("counterparty_name") or "")

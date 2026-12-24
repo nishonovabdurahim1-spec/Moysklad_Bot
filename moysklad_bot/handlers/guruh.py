@@ -11,6 +11,7 @@ Guruhga hech qachon hech narsa yozilmaydi.
 Bot bilan shaxsiy chatda (faqat admin):
   /guruhlar       — kuzatilayotgan guruhlar, rejim va profil ulanishi holati
   /guruh_tanlash  — profilingizdagi guruhlar ro'yxati, tugma bilan yoqish/o'chirish
+  /guruh_lugat    — o'rgatilgan nomlar (guruhdagi nom -> MoySklad mahsuloti); /guruh_lugat_ochir nom
   /oqish          — o'qish holati: profillar, guruhlarda oxirgi xabar, AI oxirgi natijasi va AI sinovi
 """
 import logging
@@ -24,6 +25,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import config
+import group_learn
 import group_orders as go
 from ai import AIError
 from database import order_group_add, order_group_remove, order_groups_all
@@ -198,7 +200,8 @@ async def handle_parsed(bot: Bot, gm: GroupMsg, parsed: dict, original: str) -> 
         warn = ("\n\n⚠️ " + "; ".join(esc(p) for p in problems)) if problems \
             else "\n\n✅ Hammasi aniq topildi — «auto» rejimda zakaz o'zi yaratilardi."
         await _notify(bot, _header(gm, "🧪 <b>Guruhda buyurtma aniqlandi</b> (sinov rejimi, MoySklad'da yaratilmadi)")
-                      + format_draft(draft) + _unresolved_lines(draft) + warn)
+                      + format_draft(draft) + _learned_line(draft) + _unresolved_lines(draft) + warn)
+        await offer_teach(bot, draft)
         delete_draft(draft_id)
         return
 
@@ -216,6 +219,82 @@ async def handle_parsed(bot: Bot, gm: GroupMsg, parsed: dict, original: str) -> 
     await ask_owner(bot, gm, draft_id, draft, problems if mode == "auto" else [])
 
 
+def _learned_line(draft: dict) -> str:
+    n = draft.get("learned") or 0
+    return f"\n🧠 {n} ta mahsulot o'rgatilgan nomlardan topildi" if n else ""
+
+
+# Sinov rejimida ham o'rgatish: topilmagan nom uchun variant tugmasi bosilsa — faqat lug'atga yoziladi
+_teach: "OrderedDict[str, dict]" = OrderedDict()
+
+
+async def offer_teach(bot: Bot, draft: dict) -> None:
+    import uuid
+    owner = _owner_id()
+    if owner is None:
+        return
+    for u in draft.get("unresolved") or []:
+        if not u.get("options"):
+            continue
+        tok = uuid.uuid4().hex[:8]
+        _teach[tok] = {"query": u["query"], "options": u["options"][:5]}
+        while len(_teach) > 200:
+            _teach.popitem(last=False)
+        kb = InlineKeyboardBuilder()
+        for i, o in enumerate(u["options"][:5]):
+            kb.button(text=o["name"][:60], callback_data=f"gl:{tok}:{i}")
+        kb.button(text="✖️ Hech biri", callback_data=f"gl:{tok}:x")
+        kb.adjust(1)
+        await _notify(bot, f"🧠 Guruhda «<b>{esc(u['query'])}</b>» deb yozildi. Qaysi mahsulot? Bir marta tanlasangiz, "
+                           "keyingi safar o'zi topadi.", kb=kb.as_markup(), only=owner)
+
+
+@router.callback_query(F.data.startswith("gl:"))
+async def cb_teach(callback: CallbackQuery):
+    _, tok, idx = callback.data.split(":")
+    t = _teach.pop(tok, None)
+    if not t:
+        await callback.answer("Eskirgan.", show_alert=True)
+        return
+    if idx == "x":
+        await callback.answer("O'tkazib yuborildi")
+        await callback.message.edit_text(f"«{esc(t['query'])}» — o'rgatilmadi.")
+        return
+    try:
+        o = t["options"][int(idx)]
+    except (IndexError, ValueError):
+        await callback.answer("Variant topilmadi.", show_alert=True)
+        return
+    group_learn.learn(t["query"], o["product_id"], o["name"])
+    await callback.answer("Eslab qolindi 🧠")
+    await callback.message.edit_text(f"🧠 «{esc(t['query'])}» → <b>{esc(o['name'])}</b> eslab qolindi.")
+
+
+@router.message(Command("guruh_lugat"))
+async def cmd_aliases(message: Message):
+    rows = group_learn.aliases()
+    if not rows:
+        await message.answer("🧠 Hali o'rgatilgan nom yo'q. Guruh zakazida topilmagan mahsulotni tugma bilan tanlasangiz, "
+                             "bot shu yerga yozib qo'yadi.")
+        return
+    lines = [f"🧠 <b>O'rgatilgan nomlar</b> ({len(rows)} ta):"]
+    lines += [f"• {esc(r['query'])} → {esc(r['name'])}" for r in rows[:80]]
+    if len(rows) > 80:
+        lines.append(f"... yana {len(rows) - 80} ta")
+    lines.append("\nO'chirish: /guruh_lugat_ochir guruhdagi nom")
+    await message.answer("\n".join(lines))
+
+
+@router.message(Command("guruh_lugat_ochir"))
+async def cmd_alias_delete(message: Message, command: CommandObject | None = None):
+    q = (command.args if command else "") or ""
+    if not q.strip():
+        await message.answer("Masalan: /guruh_lugat_ochir plombir shok")
+        return
+    ok = group_learn.forget(q)
+    await message.answer("🗑 O'chirildi." if ok else "Bunday nom lug'atda yo'q (/guruh_lugat).")
+
+
 def _unresolved_lines(draft: dict) -> str:
     if not draft["unresolved"]:
         return ""
@@ -231,7 +310,7 @@ async def ask_owner(bot: Bot, gm: GroupMsg, draft_id: str, draft: dict, problems
     from . import zakaz
     owner = _owner_id()
     why = ("\n⚠️ Avtomatik yaratilmadi: " + "; ".join(esc(p) for p in problems)) if problems else ""
-    head = _header(gm, "🛒 <b>Guruhda yangi buyurtma</b>") + why
+    head = _header(gm, "🛒 <b>Guruhda yangi buyurtma</b>") + why + _learned_line(draft)
     for uid in sorted(config.GROUP_NOTIFY_IDS - {owner}):          # qolganlarga — faqat ma'lumot (tugmasiz)
         await _notify(bot, head + "\n\n" + format_draft(draft) + _unresolved_lines(draft), only=uid)
     if owner is None:

@@ -201,7 +201,15 @@ async def cb_pick(callback: CallbackQuery):
         return
     item = draft["unresolved"].pop(0)
     add_resolved_item(draft, option, item["quantity"], item["unit"])
-    await callback.answer("Qo'shildi ✅")
+    learned = ""
+    if draft.get("group_source"):                       # guruh zakazi: keyingi safar o'zi topadi
+        try:
+            import group_learn
+            group_learn.learn(item["query"], option["product_id"], option["name"])
+            learned = " · eslab qolindi 🧠"
+        except Exception:
+            logger.exception("Guruh lug'atiga yozib bo'lmadi")
+    await callback.answer("Qo'shildi ✅" + learned)
     await _delete_quietly(callback.message)
     await _ask_next_unresolved(callback.message, draft_id)
 

@@ -100,3 +100,14 @@ def fake_ms(monkeypatch):
     monkeypatch.setattr(draft_store, "search_products", products)
     monkeypatch.setattr(draft_store, "search_counterparty", cps)
     return state
+
+
+@pytest.fixture(autouse=True)
+def no_group_catalog(monkeypatch):
+    """Guruh zakazlari: AI'ga beriladigan MoySklad katalogi testlarda bo'sh (tarmoqqa chiqilmaydi)."""
+    import group_learn
+
+    async def empty():
+        return []
+    monkeypatch.setattr(group_learn, "product_names", empty)
+    monkeypatch.setattr(group_learn, "counterparty_names", empty)
