@@ -21,6 +21,7 @@ from aiohttp import web
 
 import backup
 import balance
+import bot_commands
 import daily_summary
 import debt_report
 import log_mask
@@ -104,6 +105,7 @@ async def main():
     summary_task = None
     try:
         await setup_menu_button(bot)
+        await bot_commands.install(bot)                                # «/» menyusidagi buyruqlar (adminlarga to'liq)
         try:
             from handlers.ship_cb import sync_webhooks
             logger.info("MoySklad webhook: %s", await sync_webhooks())   # server/manzil o'zgargan bo'lsa
