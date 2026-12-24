@@ -111,3 +111,10 @@ def no_group_catalog(monkeypatch):
         return []
     monkeypatch.setattr(group_learn, "product_names", empty)
     monkeypatch.setattr(group_learn, "counterparty_names", empty)
+
+
+@pytest.fixture(autouse=True)
+def no_group_merge(monkeypatch):
+    """Guruh xabarlari testlarda darrov o'qiladi (ketma-ket xabarlarni kutish o'chiq)."""
+    import config
+    monkeypatch.setattr(config, "GROUP_MERGE_SEC", 0)

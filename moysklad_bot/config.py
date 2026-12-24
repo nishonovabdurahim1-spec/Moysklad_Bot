@@ -309,6 +309,10 @@ GROUP_ORDER_STATE = os.getenv("GROUP_ORDER_STATE", "").strip()
 GROUP_PREFILTER = os.getenv("GROUP_PREFILTER", "1").strip().lower() not in ("0", "false", "no", "off", "")
 # 1 = adminlar va ishchilarning guruhdagi xabarlari buyurtma deb tekshirilmaydi («ok, yuboramiz» kabi javoblar)
 GROUP_SKIP_STAFF = os.getenv("GROUP_SKIP_STAFF", "1").strip().lower() not in ("0", "false", "no", "off", "")
+# Bir odamning ketma-ket xabarlari (2-3 xabar, bir nechta rasm) shuncha soniya jimlikdan keyin bitta zakaz qilib o'qiladi; 0 = darrov
+GROUP_MERGE_SEC = max(0, int(os.getenv("GROUP_MERGE_SEC", "45") or 0))
+# Xabar tahrirlansa shuncha soat ichida zakaz qayta tekshiriladi
+GROUP_EDIT_HOURS = float(os.getenv("GROUP_EDIT_HOURS", "12") or 12)
 # Har necha soniyada guruhlardagi yangi xabarlar o'zi tekshiriladi (Telegram yangilanishi kelmay qolsa ham o'tkazib yuborilmaydi)
 GROUP_POLL_SEC = max(20, int(os.getenv("GROUP_POLL_SEC", "60") or 60))
 # Bot qayta ishga tushganda oradagi xabarlar shuncha soat ichidagisi o'qiladi (eskiroqlari o'tkazib yuboriladi)

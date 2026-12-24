@@ -123,8 +123,20 @@ async def _ask(content: list) -> dict:
 
 
 async def detect_text(text: str, sender: str = "") -> dict:
+    """Matn. Bir odamning ketma-ket xabarlari bitta matnga qo'shilib keladi (har biri yangi qatordan)."""
     body = f"Yozgan: {sender}\n\n{text[:_MAX_TEXT]}" if sender else text[:_MAX_TEXT]
     return await _ask([{"type": "text", "text": f"Guruhdagi xabar:\n\n{body}"}])
+
+
+async def detect_images(images: list[tuple[str, str]], caption: str = "", sender: str = "") -> dict:
+    """Bir odam ketma-ket tashlagan bir nechta rasm (+ matnlari) — bitta buyurtma sifatida."""
+    note = f"Guruhga yuborilgan {len(images)} ta rasm (bitta odamdan, bitta buyurtma bo'lishi mumkin)."
+    if sender:
+        note += f" Yozgan: {sender}."
+    if caption.strip():
+        note += f"\nRasm(lar) bilan yozilgan matn:\n{caption.strip()[:_MAX_TEXT]}"
+    blocks = [{"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}} for b64, mt in images[:6]]
+    return await _ask(blocks + [{"type": "text", "text": note}])
 
 
 async def detect_image(image_b64: str, media_type: str, caption: str = "", sender: str = "") -> dict:

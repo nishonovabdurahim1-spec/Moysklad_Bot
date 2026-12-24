@@ -347,7 +347,7 @@ async def cb_confirm(callback: CallbackQuery):
     if draft.get("group_chat_id"):
         from . import guruh
         try:
-            await guruh.after_confirm(callback.bot, draft)
+            await guruh.after_confirm(callback.bot, draft, result)
         except Exception:
             logger.exception("Guruh zakazidan keyingi amalda xato (zakaz yaratilgan: %s)", ms_name)
     else:

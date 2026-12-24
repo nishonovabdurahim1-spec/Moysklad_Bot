@@ -146,6 +146,29 @@ async def _on_message(event, bot) -> None:
         await guruh.process_text(bot, gm)
 
 
+async def _on_edit(event, bot) -> None:
+    """Zakaz guruhidagi xabar tahrirlandi -> guruh.process_edit (faqat matn; o'qish)."""
+    from handlers import guruh
+    import group_orders
+
+    chat_id = event.chat_id
+    if chat_id not in group_orders.watched_chats() or getattr(event, "out", False):
+        return
+    sender = await event.get_sender()
+    if sender is None or getattr(sender, "bot", False):
+        return
+    sid = getattr(sender, "id", None)
+    if sid in _my_ids() or (config.GROUP_SKIP_STAFF and sid in (config.ADMIN_IDS | config.WORKER_IDS)):
+        return
+    chat = await event.get_chat()
+    gm = guruh.GroupMsg(
+        chat_id=chat_id, chat_title=getattr(chat, "title", "") or str(chat_id),
+        chat_username=getattr(chat, "username", None), message_id=event.message.id,
+        sender_id=sid, sender_name=_sender_name(sender), text=event.raw_text or "",
+    )
+    await guruh.process_edit(bot, gm)
+
+
 def _image_of(event) -> str | None:
     """Rasm bo'lsa uning turi: oddiy rasm yoki rasm-fayl (JPG/PNG/WEBP)."""
     if event.photo:
@@ -461,6 +484,10 @@ async def _run_one(n: int, session_str: str, bot) -> None:
                     _note_seen(n, event.chat_id, msg.id)
                 await _safe(_on_message(event, bot))
             client.add_event_handler(handler, events.NewMessage())   # o'zingiz yozgani ham (faqat Snabjeniya uchun)
+
+            async def edit_handler(event):
+                await _safe(_on_edit(event, bot))
+            client.add_event_handler(edit_handler, events.MessageEdited())
             me = await client.get_me()
             p.update(state="ok", error="", client=client, me_id=getattr(me, "id", None),
                      name=_sender_name(me))

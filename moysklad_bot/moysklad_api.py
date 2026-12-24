@@ -481,6 +481,26 @@ def _build_positions(items: list[dict]) -> list[dict]:
     return positions
 
 
+async def replace_positions(doc_type: str, doc_id: str, items: list[dict]) -> None:
+    """Hujjat qatorlarini yangisiga almashtiradi (guruhdagi xabar tahrirlanganda, siz tasdiqlasangiz).
+    Yangilarini qo'shib bo'lmasa eski qatorlar qaytariladi."""
+    base = f"/entity/{doc_type}/{doc_id}/positions"
+    old = (await _request("GET", base, params={"limit": 1000})).get("rows") or []
+    if old:
+        await _request("POST", base + "/delete", json_body=[{"meta": r["meta"]} for r in old])
+    try:
+        await _request("POST", base, json_body=_build_positions(items))
+    except MoySkladError:
+        if old:
+            back = [{"quantity": r.get("quantity", 1), "assortment": {"meta": (r.get("assortment") or {}).get("meta")},
+                     **({"price": r["price"]} if "price" in r else {})} for r in old]
+            try:
+                await _request("POST", base, json_body=back)
+            except MoySkladError:
+                logger.exception("Eski qatorlarni qaytarib bo'lmadi: %s %s", doc_type, doc_id)
+        raise
+
+
 def payment_attribute(attr_meta: dict, value_meta: dict) -> dict:
     """Hujjatning "Тип оплаты" (справочник) maydoni uchun attributes elementi."""
     return {"meta": attr_meta, "value": {"meta": value_meta}}

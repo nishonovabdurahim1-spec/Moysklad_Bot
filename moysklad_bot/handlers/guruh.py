@@ -14,6 +14,7 @@ Bot bilan shaxsiy chatda (faqat admin):
   /guruh_lugat    — o'rgatilgan nomlar (guruhdagi nom -> MoySklad mahsuloti); /guruh_lugat_ochir nom
   /oqish          — o'qish holati: profillar, guruhlarda oxirgi xabar, AI oxirgi natijasi va AI sinovi
 """
+import asyncio
 import logging
 import time
 from collections import OrderedDict
@@ -149,31 +150,93 @@ async def reader_alert(bot: Bot, text: str, key: str = "", gm=None, throttle: fl
 # O'qilgan xabarni qayta ishlash (user_reader.py chaqiradi)
 # ----------------------------------------------------------------------
 async def process_text(bot: Bot, gm: GroupMsg) -> None:
-    if not go.worth_checking(gm.text) or not _first_time(gm.chat_id, gm.message_id):
+    if not _first_time(gm.chat_id, gm.message_id):
         return
-    try:
-        parsed = await go.detect_text(gm.text, gm.sender_name)
-    except AIError as e:
-        logger.warning("Guruh xabari: AI xatosi: %s", e)
-        note_ai("group", False, str(e))
-        await _ai_failed(bot, gm, e)
+    if not config.GROUP_MERGE_SEC and not go.worth_checking(gm.text):
         return
-    note_ai("group", True)
-    await handle_parsed(bot, gm, parsed, gm.text)
+    await _enqueue(bot, gm)
 
 
 async def process_image(bot: Bot, gm: GroupMsg, image_b64: str, media_type: str) -> None:
     if not _first_time(gm.chat_id, gm.message_id):
         return
+    await _enqueue(bot, gm, (image_b64, media_type))
+
+
+# ----------------------------------------------------------------------
+# Bir odamning ketma-ket xabarlari -> bitta zakaz
+# ----------------------------------------------------------------------
+_buffers: dict[tuple, dict] = {}          # (guruh, yozgan) -> {"gms", "images", "task"}
+_records: "OrderedDict[tuple[int, int], dict]" = OrderedDict()   # (guruh, xabar) -> o'qilgan zakaz yozuvi
+_REC_MAX = 60
+_updates: "OrderedDict[str, dict]" = OrderedDict()               # «Zakazni yangilash» tugmalari
+
+
+async def _enqueue(bot: Bot, gm: GroupMsg, image: tuple[str, str] | None = None) -> None:
+    if config.GROUP_MERGE_SEC <= 0:
+        await _process_batch(bot, [gm], [image] if image else [])
+        return
+    key = (gm.chat_id, gm.sender_id)
+    buf = _buffers.setdefault(key, {"gms": [], "images": [], "task": None})
+    buf["gms"].append(gm)
+    if image:
+        buf["images"].append((gm.message_id, *image))
+    if buf["task"]:
+        buf["task"].cancel()
+    buf["task"] = asyncio.create_task(_flush_later(bot, key))
+
+
+async def _flush_later(bot: Bot, key: tuple) -> None:
     try:
-        parsed = await go.detect_image(image_b64, media_type, gm.text, gm.sender_name)
+        await asyncio.sleep(config.GROUP_MERGE_SEC)
+    except asyncio.CancelledError:
+        return
+    await flush(bot, key)
+
+
+async def flush(bot: Bot, key: tuple) -> None:
+    buf = _buffers.pop(key, None)
+    if not buf:
+        return
+    try:
+        await _process_batch(bot, buf["gms"], [(b, m) for _, b, m in buf["images"]])
+    except Exception:
+        logger.exception("Guruh xabarlarini qayta ishlashda xato")
+
+
+def _combined(gms: list[GroupMsg]) -> str:
+    return "\n".join(g.text for g in gms if (g.text or "").strip())
+
+
+async def _detect(gms: list[GroupMsg], images: list[tuple[str, str]]) -> dict:
+    text, who = _combined(gms), gms[0].sender_name
+    if images:
+        return await go.detect_images(images, text, who)
+    return await go.detect_text(text, who)
+
+
+async def _process_batch(bot: Bot, gms: list[GroupMsg], images: list[tuple[str, str]],
+                         title: str | None = None) -> None:
+    text = _combined(gms)
+    if not images and not go.worth_checking(text):
+        return
+    try:
+        parsed = await _detect(gms, images)
     except AIError as e:
-        logger.warning("Guruh rasmi: AI xatosi: %s", e)
+        logger.warning("Guruh xabari: AI xatosi: %s", e)
         note_ai("group", False, str(e))
-        await _ai_failed(bot, gm, e)
+        await _ai_failed(bot, gms[0], e)
         return
     note_ai("group", True)
-    await handle_parsed(bot, gm, parsed, gm.text or "[rasm]")
+    stat("checked")
+    rec = {"gms": gms, "images": images, "texts": {g.message_id: g.text for g in gms}, "t": time.time(),
+           "draft_id": None, "order": None}
+    if parsed.get("is_order"):
+        for g in gms:
+            _records[(g.chat_id, g.message_id)] = rec
+        while len(_records) > _REC_MAX:
+            _records.popitem(last=False)
+    await handle_parsed(bot, gms[0], parsed, text or "[rasm]", gms=gms, rec=rec, title=title)
 
 
 async def _ai_failed(bot: Bot, gm: GroupMsg, err: Exception) -> None:
@@ -185,22 +248,41 @@ async def _ai_failed(bot: Bot, gm: GroupMsg, err: Exception) -> None:
     await _notify(bot, _header(gm, "⚠️ <b>Guruh xabarini tekshirib bo'lmadi</b>") + f"AI xatosi: {esc(err)}")
 
 
-async def handle_parsed(bot: Bot, gm: GroupMsg, parsed: dict, original: str) -> None:
+def stat(kind: str, n: int = 1) -> None:
+    """Kunlik xulosa uchun hisoblagich (5-imkoniyat, daily_summary)."""
+    try:
+        import daily_summary
+        daily_summary.bump(kind, n)
+    except Exception:
+        logger.debug("Hisoblagichga yozib bo'lmadi", exc_info=True)
+
+
+async def handle_parsed(bot: Bot, gm: GroupMsg, parsed: dict, original: str, gms: list[GroupMsg] | None = None,
+                        rec: dict | None = None, title: str | None = None) -> None:
     """AI natijasi bo'yicha: buyurtma bo'lmasa — jim; bo'lsa — rejimga qarab xabar / tasdiqlash / zakaz."""
     if not parsed.get("is_order"):
         return
+    stat("orders")
+    gms = gms or [gm]
     source = f"{gm.chat_title}, {gm.sender_name}"
     draft_id, draft = await go.build_draft(parsed, sender_id=gm.sender_id, sender_name=gm.sender_name,
                                            source=source, original=original)
     draft["group_chat_id"], draft["group_message_id"] = gm.chat_id, gm.message_id
+    if rec is not None:
+        rec["draft_id"] = draft_id
+    if draft.get("unresolved"):
+        stat("unresolved", len(draft["unresolved"]))
+        stat("unresolved_names:" + "|".join(u["query"] for u in draft["unresolved"]))
     problems = go.auto_problems(draft)
     mode = config.GROUP_ORDER_MODE
+    many = f" ({len(gms)} ta xabar)" if len(gms) > 1 else ""
 
     if mode == "test":
         warn = ("\n\n⚠️ " + "; ".join(esc(p) for p in problems)) if problems \
             else "\n\n✅ Hammasi aniq topildi — «auto» rejimda zakaz o'zi yaratilardi."
-        await _notify(bot, _header(gm, "🧪 <b>Guruhda buyurtma aniqlandi</b> (sinov rejimi, MoySklad'da yaratilmadi)")
-                      + format_draft(draft) + _learned_line(draft) + _unresolved_lines(draft) + warn)
+        head = title or "🧪 <b>Guruhda buyurtma aniqlandi</b> (sinov rejimi, MoySklad'da yaratilmadi)"
+        await _notify(bot, _header(gm, head + many) + format_draft(draft) + _learned_line(draft)
+                      + _unresolved_lines(draft) + warn)
         await offer_teach(bot, draft)
         delete_draft(draft_id)
         return
@@ -212,11 +294,105 @@ async def handle_parsed(bot: Bot, gm: GroupMsg, parsed: dict, original: str) -> 
             problems = [f"MoySklad zakazni qabul qilmadi: {e}"]
         else:
             delete_draft(draft_id)
-            await _notify(bot, _header(gm, f"✅ <b>Zakaz yaratildi: №{esc(result.get('name', '?'))}</b>")
+            stat("created")
+            if rec is not None:
+                rec["order"] = {"id": result.get("id"), "name": result.get("name")}
+            await _notify(bot, _header(gm, f"✅ <b>Zakaz yaratildi: №{esc(result.get('name', '?'))}</b>{many}")
                           + format_draft(draft))
             return
 
-    await ask_owner(bot, gm, draft_id, draft, problems if mode == "auto" else [])
+    await ask_owner(bot, gm, draft_id, draft, problems if mode == "auto" else [], title=title, many=many)
+
+
+# ----------------------------------------------------------------------
+# Tahrirlangan xabar
+# ----------------------------------------------------------------------
+async def process_edit(bot: Bot, gm: GroupMsg) -> None:
+    """Guruhdagi xabar tahrirlandi (user_reader.py). Zakaz hali yaratilmagan bo'lsa — yangilangan qoralama;
+    yaratilgan bo'lsa — yangi tarkib va «🔄 Zakazni yangilash» tugmasi (MoySklad faqat siz bossangiz o'zgaradi)."""
+    key = (gm.chat_id, gm.sender_id)
+    buf = _buffers.get(key)
+    if buf:
+        for i, g in enumerate(buf["gms"]):
+            if g.message_id == gm.message_id:
+                buf["gms"][i] = gm
+                return
+    rec = _records.get((gm.chat_id, gm.message_id))
+    if rec is None:
+        await _process_batch(bot, [gm], [])               # avval buyurtma emas edi — endi bo'lishi mumkin
+        return
+    if rec["texts"].get(gm.message_id, "") == (gm.text or ""):
+        return
+    if time.time() - rec["t"] > config.GROUP_EDIT_HOURS * 3600:
+        return
+    rec["texts"][gm.message_id] = gm.text
+    rec["gms"] = [gm if g.message_id == gm.message_id else g for g in rec["gms"]]
+    if not rec.get("order"):
+        if rec.get("draft_id"):
+            delete_draft(rec["draft_id"])
+        for g in rec["gms"]:
+            _records.pop((g.chat_id, g.message_id), None)
+        await _process_batch(bot, rec["gms"], rec["images"], title="✏️ <b>Xabar tahrirlandi — yangilangan buyurtma</b>")
+        return
+    try:
+        parsed = await _detect(rec["gms"], rec["images"])
+    except AIError as e:
+        await _ai_failed(bot, gm, e)
+        return
+    order = rec["order"]
+    head = _header(gm, f"✏️ <b>Zakaz №{esc(order.get('name') or '?')} uchun xabar tahrirlandi</b>")
+    if not parsed.get("is_order"):
+        await _notify(bot, head + "Yangi matnda buyurtma topilmadi. Zakaz o'zgartirilmadi.", only=_owner_id())
+        return
+    first = rec["gms"][0]
+    draft_id, draft = await go.build_draft(parsed, sender_id=first.sender_id, sender_name=first.sender_name,
+                                           source=f"{first.chat_title}, {first.sender_name}", original=_combined(rec["gms"]))
+    import uuid
+    tok = uuid.uuid4().hex[:8]
+    _updates[tok] = {"draft_id": draft_id, "order": order, "rec": rec}
+    while len(_updates) > 50:
+        _updates.popitem(last=False)
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🔄 Zakazni yangilash", callback_data=f"gu:{tok}")
+    kb.button(text="Qoldirish", callback_data=f"gx:{tok}")
+    kb.adjust(2)
+    note = "\n\nMoySklad'dagi zakaz siz «🔄 Zakazni yangilash» bosgandagina o'zgaradi."
+    if draft.get("unresolved"):
+        note = "\n\n⚠️ Topilmagan mahsulotlar yangilashga qo'shilmaydi." + note
+    await _notify(bot, head + "Yangi tarkib:\n\n" + format_draft(draft) + _unresolved_lines(draft) + note,
+                  kb=kb.as_markup(), only=_owner_id())
+
+
+@router.callback_query(F.data.startswith("gu:") | F.data.startswith("gx:"))
+async def cb_update_order(callback: CallbackQuery):
+    from draft_store import get_draft
+    from moysklad_api import replace_positions
+    act, tok = callback.data.split(":", 1)
+    u = _updates.pop(tok, None)
+    if not u:
+        await callback.answer("Eskirgan.", show_alert=True)
+        return
+    draft = get_draft(u["draft_id"])
+    if act == "gx" or not draft:
+        if draft:
+            delete_draft(u["draft_id"])
+        await callback.answer("Zakaz o'zgartirilmadi")
+        await callback.message.edit_reply_markup(reply_markup=None)
+        return
+    items = [{"product_id": it["product_id"], "quantity": it["quantity"], "price": it.get("price")} for it in draft["items"]]
+    if not items:
+        await callback.answer("Yangi tarkibda mahsulot yo'q.", show_alert=True)
+        return
+    try:
+        await replace_positions("customerorder", u["order"]["id"], items)
+    except MoySkladError as e:
+        await callback.answer()
+        await callback.message.answer(f"❌ Zakazni yangilab bo'lmadi: {esc(e)}")
+        return
+    delete_draft(u["draft_id"])
+    await callback.answer("Yangilandi ✅")
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer(f"✅ Zakaz №{esc(u['order'].get('name') or '?')} yangilandi ({len(items)} ta qator).")
 
 
 def _learned_line(draft: dict) -> str:
@@ -305,12 +481,13 @@ def _unresolved_lines(draft: dict) -> str:
     return "\n".join(lines)
 
 
-async def ask_owner(bot: Bot, gm: GroupMsg, draft_id: str, draft: dict, problems: list[str]) -> None:
+async def ask_owner(bot: Bot, gm: GroupMsg, draft_id: str, draft: dict, problems: list[str],
+                    title: str | None = None, many: str = "") -> None:
     """Qoralamani adminga tasdiqlash uchun yuboradi (mavjud zakaz tugmalari ishlatiladi)."""
     from . import zakaz
     owner = _owner_id()
     why = ("\n⚠️ Avtomatik yaratilmadi: " + "; ".join(esc(p) for p in problems)) if problems else ""
-    head = _header(gm, "🛒 <b>Guruhda yangi buyurtma</b>") + why + _learned_line(draft)
+    head = _header(gm, (title or "🛒 <b>Guruhda yangi buyurtma</b>") + many) + why + _learned_line(draft)
     for uid in sorted(config.GROUP_NOTIFY_IDS - {owner}):          # qolganlarga — faqat ma'lumot (tugmasiz)
         await _notify(bot, head + "\n\n" + format_draft(draft) + _unresolved_lines(draft), only=uid)
     if owner is None:
@@ -326,9 +503,13 @@ async def ask_owner(bot: Bot, gm: GroupMsg, draft_id: str, draft: dict, problems
     await _notify(bot, head + "\n\n" + draft_message(draft), kb=confirm_kb(draft), only=owner)
 
 
-async def after_confirm(bot: Bot, draft: dict) -> None:
+async def after_confirm(bot: Bot, draft: dict, result: dict | None = None) -> None:
     """Admin «✅ Tasdiqlash» bosib guruh zakazini yaratgach (zakaz.py chaqiradi). Guruhga hech narsa yozilmaydi."""
     go.remember_sender(draft)
+    stat("created")
+    rec = _records.get((draft.get("group_chat_id"), draft.get("group_message_id")))
+    if rec is not None and result:
+        rec["order"] = {"id": result.get("id"), "name": result.get("name")}
 
 
 # ----------------------------------------------------------------------
