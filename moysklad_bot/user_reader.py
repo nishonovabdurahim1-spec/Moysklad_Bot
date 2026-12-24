@@ -142,6 +142,11 @@ async def _on_message(event, bot) -> None:
         data, media = await _download_image(event, "image/jpeg", bot, gm)
         if data:
             await guruh.process_image(bot, gm, base64.b64encode(data).decode(), media)
+    elif _audio_of(event):
+        text = await _voice_text(event, bot, gm)
+        if text:
+            gm.text = (f"{gm.text}\n" if gm.text else "") + text
+            await guruh.process_text(bot, gm)
     elif gm.text:
         await guruh.process_text(bot, gm)
 
@@ -167,6 +172,40 @@ async def _on_edit(event, bot) -> None:
         sender_id=sid, sender_name=_sender_name(sender), text=event.raw_text or "",
     )
     await guruh.process_edit(bot, gm)
+
+
+_MAX_AUDIO = 15_000_000
+
+
+def _audio_of(event) -> str | None:
+    """Ovozli xabar yoki audio fayl bo'lsa uning turi."""
+    doc = getattr(event, "voice", None) or getattr(event, "audio", None)
+    if not doc:
+        return None
+    return getattr(doc, "mime_type", "") or "audio/ogg"
+
+
+async def _voice_text(event, bot, gm) -> str | None:
+    """Ovozli zakazni matnga aylantiradi. Kalit yo'q yoki xato bo'lsa adminga aytadi (6 soatda bir marta)."""
+    import ai
+    from handlers import guruh
+    mime = _audio_of(event)
+    try:
+        data = await event.download_media(file=bytes)
+    except Exception as e:
+        logger.warning("Ovozli xabarni yuklab bo'lmadi: %s", e)
+        return None
+    if not data or len(data) > _MAX_AUDIO:
+        return None
+    try:
+        text = await ai.transcribe(data, mime)
+    except ai.AIError as e:
+        logger.warning("Ovozli xabar o'qilmadi: %s", e)
+        await guruh.reader_alert(bot, f"🎤 <b>Guruhda ovozli xabar keldi, o'qib bo'lmadi</b>\n👥 {guruh.esc(gm.chat_title)} · "
+                                      f"✍️ {guruh.esc(gm.sender_name)}\n{guruh.esc(e)}", key="voice", gm=gm, throttle=6 * 3600)
+        return None
+    guruh.stat("voice")
+    return f"[ovozli xabar] {text}" if text else None
 
 
 def _image_of(event) -> str | None:
@@ -316,6 +355,8 @@ class _MsgEvent:
         self.raw_text = msg.raw_text
         self.photo = msg.photo
         self.document = getattr(msg, "document", None)
+        self.voice = getattr(msg, "voice", None)
+        self.audio = getattr(msg, "audio", None)
         self.out = getattr(msg, "out", False)
         self.date = getattr(msg, "date", None)
 

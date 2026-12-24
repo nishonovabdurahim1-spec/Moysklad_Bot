@@ -64,6 +64,12 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
 #   "" yoki "off" = o'chiq, "auto" = kaliti bor boshqa barcha provayderlar, yoki "gemini,openai" kabi aniq ro'yxat
 AI_FALLBACK = os.getenv("AI_FALLBACK", "").strip().lower()
 
+# --- Ovozli xabarlar (guruh zakazlari): ovoz -> matn ---
+# Tartib: VOICE_API_KEY (OpenAI-mos Whisper: Groq, OpenAI...) -> GEMINI_API_KEY -> rasmiy OpenAI kaliti. Hech biri bo'lmasa o'qilmaydi.
+VOICE_API_KEY = os.getenv("VOICE_API_KEY", "").strip()
+VOICE_BASE_URL = os.getenv("VOICE_BASE_URL", "https://api.groq.com/openai/v1").strip().rstrip("/")
+VOICE_MODEL = os.getenv("VOICE_MODEL", "whisper-large-v3").strip()
+
 AI_KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}
 
 

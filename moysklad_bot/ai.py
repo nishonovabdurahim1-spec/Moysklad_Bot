@@ -256,3 +256,63 @@ async def ping(prov: str | None = None) -> str:
     if not text.strip():
         raise AIError("AI bo'sh javob qaytardi.")
     return f"{label(prov)} ({model_name(prov)}) ishlayapti, rasm qabul qiladi."
+
+
+# ---------------------------------------------------------------- ovoz -> matn
+_TRANSCRIBE_PROMPT = ("Bu ovozli xabarni so'zma-so'z matnga yoz (o'zbek, rus yoki aralash tilda bo'lishi mumkin). "
+                      "Faqat aytilgan gaplarni yoz, izoh qo'shma. Raqamlarni raqam bilan yoz.")
+
+
+def voice_backend() -> str | None:
+    """Ovozni matnga aylantirish uchun qaysi xizmat ishlatiladi: whisper / gemini / openai yoki None (kalit yo'q)."""
+    if config.VOICE_API_KEY:
+        return "whisper"
+    if config.GEMINI_API_KEY:
+        return "gemini"
+    if config.OPENAI_API_KEY and (urlparse(config.OPENAI_BASE_URL).hostname or "") == "api.openai.com":
+        return "openai"
+    return None
+
+
+async def _whisper(url: str, key: str, model: str, data: bytes, mime: str) -> str:
+    form = aiohttp.FormData()
+    form.add_field("model", model)
+    form.add_field("response_format", "json")
+    form.add_field("file", data, filename="voice.ogg", content_type=mime or "audio/ogg")
+    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+        async with session.post(url, headers={"Authorization": f"Bearer {key}"}, data=form) as resp:
+            status, raw = resp.status, await resp.text()
+    if status >= 400:
+        logger.error("Ovoz -> matn xato %s: %s", status, raw[:300])
+        raise AIError(_user_message(status, raw, "openai").replace("OPENAI_API_KEY", "VOICE_API_KEY"))
+    try:
+        return str(json.loads(raw).get("text") or "").strip()
+    except ValueError as e:
+        raise AIError("Ovozli xabar javobini o'qib bo'lmadi.") from e
+
+
+async def transcribe(data: bytes, mime: str = "audio/ogg") -> str:
+    """Ovozli xabarni matnga aylantiradi. Kalit bo'lmasa yoki xato bo'lsa AIError."""
+    backend = voice_backend()
+    if backend is None:
+        raise AIError("Ovozli xabarni o'qish uchun kalit yo'q: GEMINI_API_KEY (Google AI Studio) yoki "
+                      "VOICE_API_KEY (Groq / OpenAI Whisper) kerak.")
+    if backend == "whisper":
+        return await _whisper(config.VOICE_BASE_URL.rstrip("/") + "/audio/transcriptions", config.VOICE_API_KEY,
+                              config.VOICE_MODEL, data, mime)
+    if backend == "openai":
+        return await _whisper(config.OPENAI_BASE_URL.rstrip("/") + "/audio/transcriptions", config.OPENAI_API_KEY,
+                              "whisper-1", data, mime)
+    import base64
+    headers = {"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"}
+    body = {"contents": [{"role": "user", "parts": [
+        {"inline_data": {"mime_type": mime or "audio/ogg", "data": base64.b64encode(data).decode()}},
+        {"text": _TRANSCRIBE_PROMPT}]}], "generationConfig": {"temperature": 0}}
+    status, raw, _ = await _post(GEMINI_URL.format(model=config.GEMINI_MODEL), headers, body)
+    if status >= 400:
+        logger.error("Gemini ovoz xato %s: %s", status, raw[:300])
+        raise AIError(_user_message(status, raw, "gemini"))
+    try:
+        return _text_gemini(json.loads(raw)).strip()
+    except ValueError as e:
+        raise AIError("Ovozli xabar javobini o'qib bo'lmadi.") from e
