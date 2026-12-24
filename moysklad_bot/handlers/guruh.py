@@ -539,41 +539,104 @@ async def cmd_list(message: Message):
     await message.answer("\n".join(lines))
 
 
-def _groups_kb(groups: list[dict]):
-    chosen = go.watched_chats()
+# ----------------------------------------------------------------------
+# Guruh tanlash ro'yxati (zakaz va Snabjeniya uchun umumiy): sahifalab, nom bo'yicha qidiruv
+# ----------------------------------------------------------------------
+PAGE_SIZE = 20
+_picker: dict[tuple[int, str], dict] = {}        # (admin, tur) -> {"ids", "page", "query"}
+_PICK_PREFIX = {"order": "gsel", "kirim": "kg"}
+
+
+def _chosen(kind: str) -> set[int]:
+    if kind == "kirim":
+        import kirim
+        return kirim.watched_chats()
+    return go.watched_chats()
+
+
+def picker_view(uid: int, kind: str) -> tuple[str, object]:
+    st = _picker.get((uid, kind)) or {"ids": [], "page": 0, "query": ""}
+    ids, chosen = st["ids"], _chosen(kind)
+    pages = max(1, (len(ids) + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(max(st["page"], 0), pages - 1)
+    st["page"] = page
     kb = InlineKeyboardBuilder()
-    for g in groups[:40]:
-        mark = "✅" if g["id"] in chosen else "➕"
-        kb.button(text=f"{mark} {g['title'][:50]}", callback_data=f"gsel:{g['id']}")
-    kb.adjust(1)
-    return kb.as_markup()
+    for cid in ids[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]:
+        title = _group_titles.get(cid, str(cid))
+        mark = "✅" if cid in chosen else "▫️"
+        kb.button(text=f"{mark} {title[:50]}", callback_data=f"{_PICK_PREFIX[kind]}:{cid}")
+    nav = []
+    if pages > 1:
+        nav = [("◀️", f"gpg:{kind}:{page - 1}"), (f"{page + 1}/{pages}", f"gpg:{kind}:{page}"), ("▶️", f"gpg:{kind}:{page + 1}")]
+        for t, d in nav:
+            kb.button(text=t, callback_data=d)
+    kb.adjust(*([1] * len(ids[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]) + ([3] if nav else [])))
+    what = "zakazlari o'qiladigan" if kind == "order" else "nakladnoylar (Snabjeniya) tashlanadigan"
+    cmd = "/guruh_tanlash" if kind == "order" else "/kirim_guruh"
+    q = f" «{esc(st['query'])}» bo'yicha" if st["query"] else ""
+    text = (f"👥 {what.capitalize()} guruhni tanlang (✅ — o'qilmoqda).\n"
+            f"Topildi{q}: {len(ids)} ta.")
+    if not st["query"]:
+        text += f"\nTez topish uchun nomining bir qismini yozing: {cmd} nomi"
+    return text, kb.as_markup()
+
+
+async def open_picker(message: Message, kind: str, query: str) -> None:
+    import user_reader
+    try:
+        groups = await user_reader.list_groups(refresh=True)
+    except Exception as e:
+        await message.answer(f"⚠️ Profilingizdagi guruhlarni o'qib bo'lmadi: {esc(e)}\nHolat: /oqish")
+        return
+    _group_titles.update({g["id"]: ("📢 " if g.get("kind") == "channel" else "") + g["title"] for g in groups})
+    q = query.strip().casefold()
+    found = [g for g in groups if not q or q in (g["title"] or "").casefold()]
+    if not found:
+        await message.answer("Bu nomli guruh topilmadi. Nomning boshqa qismini yozib ko'ring."
+                             if q else "Profillaringizda guruh topilmadi.")
+        return
+    chosen = _chosen(kind)
+    found.sort(key=lambda g: g["id"] not in chosen)              # tanlanganlar tepada
+    uid = message.from_user.id if message.from_user else 0
+    _picker[(uid, kind)] = {"ids": [g["id"] for g in found], "page": 0, "query": query.strip()}
+    text, kb = picker_view(uid, kind)
+    await message.answer(text, reply_markup=kb)
+
+
+async def redraw_picker(callback: CallbackQuery, kind: str) -> None:
+    uid = callback.from_user.id
+    if (uid, kind) not in _picker:
+        return
+    text, kb = picker_view(uid, kind)
+    try:
+        await callback.message.edit_text(text, reply_markup=kb)
+    except Exception:
+        pass
+
+
+@router.callback_query(F.data.startswith("gpg:"))
+async def cb_page(callback: CallbackQuery):
+    try:
+        _, kind, page = callback.data.split(":")
+        page = int(page)
+    except ValueError:
+        await callback.answer()
+        return
+    st = _picker.get((callback.from_user.id, kind))
+    if not st:
+        await callback.answer("Ro'yxat eskirgan, buyruqni qayta yozing.", show_alert=True)
+        return
+    if st["page"] == page or page < 0:
+        await callback.answer()
+        return
+    st["page"] = page
+    await callback.answer()
+    await redraw_picker(callback, kind)
 
 
 @router.message(Command("guruh_tanlash"))
 async def cmd_choose(message: Message, command: CommandObject | None = None):
-    import user_reader
-    query = ((command.args if command else None) or "").strip().casefold()
-    try:
-        groups = await user_reader.list_groups()
-    except Exception as e:
-        await message.answer(f"⚠️ Profilingizdagi guruhlarni o'qib bo'lmadi: {esc(e)}\n"
-                             "Avval TG_API_ID, TG_API_HASH va TG_SESSION ni sozlang (qo'llanmaga qarang).")
-        return
-    if not groups:
-        await message.answer("Profilingizda guruh topilmadi.")
-        return
-    _group_titles.update({g["id"]: g["title"] for g in groups})
-    if query:
-        groups = [g for g in groups if query in (g["title"] or "").casefold()]
-        if not groups:
-            await message.answer("Bu nomli guruh topilmadi. Nomning boshqa qismini yozib ko'ring.")
-            return
-    text = ("Qaysi guruhdagi buyurtmalar o'qilsin? Bosib yoqing yoki o'chiring "
-            "(✅ — o'qilmoqda):")
-    if len(groups) > 40:
-        text += (f"\n\nJami {len(groups)} ta guruh, faqat birinchi 40 tasi ko'rsatildi. "
-                 "Kerakligini nomi bilan qidiring: /guruh_tanlash nomi")
-    await message.answer(text, reply_markup=_groups_kb(groups))
+    await open_picker(message, "order", (command.args if command else None) or "")
 
 
 @router.callback_query(F.data.startswith("gsel:"))
@@ -590,23 +653,9 @@ async def cb_toggle(callback: CallbackQuery):
         order_group_remove(chat_id)
         await callback.answer("O'chirildi")
     else:
-        order_group_add(chat_id, _group_titles.get(chat_id, ""), callback.from_user.id)
+        order_group_add(chat_id, _group_titles.get(chat_id, "").removeprefix("📢 "), callback.from_user.id)
         await callback.answer("Yoqildi ✅")
-    shown = []
-    markup = getattr(callback.message, "reply_markup", None)
-    for row in (markup.inline_keyboard if markup else []):
-        for b in row:
-            if (b.callback_data or "").startswith("gsel:"):
-                try:
-                    shown.append(int(b.callback_data.split(":", 1)[1]))
-                except ValueError:
-                    pass
-    ids = shown or list(_group_titles)
-    groups = [{"id": k, "title": _group_titles.get(k, str(k))} for k in ids]
-    try:
-        await callback.message.edit_reply_markup(reply_markup=_groups_kb(groups))
-    except Exception:
-        pass
+    await redraw_picker(callback, "order")
 
 
 # ----------------------------------------------------------------------

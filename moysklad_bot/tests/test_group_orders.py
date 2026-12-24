@@ -33,6 +33,8 @@ def group_env(monkeypatch):
     import user_reader
     user_reader._seen.clear()
     user_reader._profiles.clear()
+    user_reader._groups_cache = None
+    guruh._picker.clear()
     monkeypatch.setattr(config, "TG_SESSION_2", "")
     monkeypatch.setattr(config, "TG_SESSION_3", "")
     with database._conn() as c:
@@ -354,14 +356,14 @@ def test_choose_and_toggle_group(monkeypatch):
     monkeypatch.setattr(config, "GROUP_ORDER_CHATS", set())
     monkeypatch.setattr(user_reader, "list_groups",
                         AsyncMock(return_value=[{"id": -100777, "title": "Mijozlar"}, {"id": -100888, "title": "Oila"}]))
-    m = SimpleNamespace(answer=AsyncMock())
+    m = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=1))
     run(guruh.cmd_choose(m))
     kb = m.answer.await_args.kwargs["reply_markup"]
     cbs = [b.callback_data for row in kb.inline_keyboard for b in row]
     assert cbs == ["gsel:-100777", "gsel:-100888"]
 
     cb = SimpleNamespace(data="gsel:-100777", from_user=SimpleNamespace(id=1), answer=AsyncMock(),
-                         message=SimpleNamespace(edit_reply_markup=AsyncMock()))
+                         message=SimpleNamespace(edit_text=AsyncMock()))
     run(guruh.cb_toggle(cb))
     assert -100777 in go.watched_chats()
     assert database.order_groups_all()[0]["title"] == "Mijozlar"
@@ -371,9 +373,9 @@ def test_choose_and_toggle_group(monkeypatch):
 
 def test_choose_without_profile(monkeypatch):
     monkeypatch.setattr(user_reader, "list_groups", AsyncMock(side_effect=RuntimeError("Shaxsiy profil ulanmagan.")))
-    m = SimpleNamespace(answer=AsyncMock())
+    m = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=1))
     run(guruh.cmd_choose(m))
-    assert "TG_SESSION" in m.answer.await_args.args[0]
+    assert "Shaxsiy profil ulanmagan" in m.answer.await_args.args[0] and "/oqish" in m.answer.await_args.args[0]
 
 
 def test_guruhlar_shows_status(monkeypatch):
@@ -446,7 +448,8 @@ def test_list_groups_merges_profiles():
     user_reader._profiles[1] = {"state": "ok", "client": _FakeClient([g(-1001, "A"), g(5, "Ali", False)])}
     user_reader._profiles[2] = {"state": "ok", "client": _FakeClient([g(-1001, "A"), g(-1002, "B")])}
     user_reader._profiles[3] = {"state": "unauthorized", "client": None}
-    assert run(user_reader.list_groups()) == [{"id": -1001, "title": "A"}, {"id": -1002, "title": "B"}]
+    assert run(user_reader.list_groups()) == [{"id": -1001, "title": "A", "kind": "group"},
+                                              {"id": -1002, "title": "B", "kind": "group"}]
 
 
 def test_status_with_two_profiles(monkeypatch):
@@ -467,10 +470,51 @@ def test_choose_search_by_name(monkeypatch):
     monkeypatch.setattr(config, "GROUP_ORDER_CHATS", set())
     groups = [{"id": -100 - i, "title": f"Guruh {i}"} for i in range(60)] + [{"id": -100999, "title": "Cono Mijozlar"}]
     monkeypatch.setattr(user_reader, "list_groups", AsyncMock(return_value=groups))
-    m = SimpleNamespace(answer=AsyncMock())
+    m = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=1))
     run(guruh.cmd_choose(m))
-    assert "nomi bilan qidiring" in m.answer.await_args.args[0]
-    m2 = SimpleNamespace(answer=AsyncMock())
+    assert "Topildi: 61 ta" in m.answer.await_args.args[0] and "/guruh_tanlash nomi" in m.answer.await_args.args[0]
+    kb = m.answer.await_args.kwargs["reply_markup"]
+    nav = [b.callback_data for b in kb.inline_keyboard[-1]]
+    assert nav == ["gpg:order:-1", "gpg:order:0", "gpg:order:1"]          # 4 sahifa, 20 tadan
+    # 4-sahifa: oxirgisi (Cono Mijozlar) ham ko'rinadi
+    for p in (1, 2, 3):
+        run(guruh.cb_page(SimpleNamespace(data=f"gpg:order:{p}", from_user=SimpleNamespace(id=1), answer=AsyncMock(),
+                                          message=SimpleNamespace(edit_text=AsyncMock()))))
+    text, kb3 = guruh.picker_view(1, "order")
+    assert "gsel:-100999" in [b.callback_data for row in kb3.inline_keyboard for b in row] and "4/4" in str(kb3)
+    m2 = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=1))
     run(guruh.cmd_choose(m2, SimpleNamespace(args="mijoz")))
     kb = m2.answer.await_args.kwargs["reply_markup"]
     assert [b.callback_data for row in kb.inline_keyboard for b in row] == ["gsel:-100999"]
+
+
+def test_kirim_guruh_search_and_toggle(monkeypatch):
+    import kirim
+    from handlers import kirim as kh
+    monkeypatch.setattr(user_reader, "list_groups", AsyncMock(return_value=[
+        {"id": -1007, "title": "Snabjeniya Seh", "kind": "group"}, {"id": -1008, "title": "Oila", "kind": "group"}]))
+    m = SimpleNamespace(answer=AsyncMock(), from_user=SimpleNamespace(id=1))
+    run(kh.cmd_groups(m, SimpleNamespace(args="snab")))
+    kb = m.answer.await_args.kwargs["reply_markup"]
+    assert [b.callback_data for row in kb.inline_keyboard for b in row] == ["kg:-1007"]
+    edit = AsyncMock()
+    run(kh.cb_group(SimpleNamespace(data="kg:-1007", from_user=SimpleNamespace(id=1), answer=AsyncMock(),
+                                    message=SimpleNamespace(edit_text=edit))))
+    assert -1007 in kirim.watched_chats() and "✅ Snabjeniya Seh" in str(edit.await_args.kwargs["reply_markup"])
+    run(kh.cb_group(SimpleNamespace(data="kg:-1007", from_user=SimpleNamespace(id=1), answer=AsyncMock(),
+                                    message=SimpleNamespace(edit_text=AsyncMock()))))
+    assert -1007 not in kirim.watched_chats()
+
+
+def test_list_groups_includes_channels_no_limit():
+    calls = []
+
+    class C(_FakeClient):
+        async def iter_dialogs(self, limit=None):
+            calls.append(limit)
+            for d in self._d:
+                yield d
+    g = lambda i, t, grp=True, ch=False: SimpleNamespace(id=i, name=t, is_group=grp, is_channel=ch)  # noqa: E731
+    user_reader._profiles[1] = {"state": "ok", "client": C([g(-1003, "Kanal", False, True), g(-1001, "A")])}
+    out = run(user_reader.list_groups())
+    assert calls == [None] and [x["kind"] for x in out] == ["group", "channel"]

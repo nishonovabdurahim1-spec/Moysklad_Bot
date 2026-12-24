@@ -44,7 +44,6 @@ _TTL = 3 * 24 * 3600
 _AWAIT_TTL = 30 * 60
 _PER_CHOICES = (1, 2, 3, 5, 6, 10, 12, 20, 24)
 _last_ai_warning = {"t": 0.0}
-_group_titles: dict[int, str] = {}
 
 
 def _purge() -> None:
@@ -532,33 +531,24 @@ async def cmd_kirim(message: Message):
 
 
 @router.message(Command("kirim_guruh"))
-async def cmd_groups(message: Message):
-    import user_reader
-    try:
-        groups = await user_reader.list_groups()
-    except RuntimeError as e:
-        await message.answer(f"⚠️ {esc(e)} Avval shaxsiy profilni ulang (/guruhlar da holati).")
-        return
-    on = kirim.watched_chats()
-    _group_titles.update({g["id"]: g["title"] for g in groups})
-    opts = [(("✅ " if g["id"] in on else "▫️ ") + g["title"][:50], f"kg:{g['id']}") for g in groups[:40]]
-    await message.answer("👥 Nakladnoylar tashlanadigan guruhni tanlang (✅ — kuzatilmoqda):", reply_markup=choice_kb(opts))
+async def cmd_groups(message: Message, command: CommandObject | None = None):
+    from .guruh import open_picker
+    await open_picker(message, "kirim", (command.args if command else None) or "")
 
 
 @router.callback_query(F.data.startswith("kg:"))
 async def cb_group(callback: CallbackQuery):
+    from .guruh import _group_titles as titles, redraw_picker
     try:
         chat_id = int(callback.data.split(":")[1])
     except ValueError:
         return
     if not database.kirim_group_remove(chat_id):
-        database.kirim_group_add(chat_id, _group_titles.get(chat_id, str(chat_id)), callback.from_user.id)
+        database.kirim_group_add(chat_id, titles.get(chat_id, str(chat_id)).removeprefix("📢 "), callback.from_user.id)
         await callback.answer("✅ Kuzatilmoqda")
     else:
         await callback.answer("O'chirildi")
-    on = kirim.watched_chats()
-    opts = [(("✅ " if cid in on else "▫️ ") + t[:50], f"kg:{cid}") for cid, t in list(_group_titles.items())[:40]]
-    await callback.message.edit_reply_markup(reply_markup=choice_kb(opts))
+    await redraw_picker(callback, "kirim")
 
 
 @router.message(Command("kirim_izoh"))

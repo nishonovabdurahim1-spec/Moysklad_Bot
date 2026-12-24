@@ -287,17 +287,33 @@ async def _download_image(event, media: str, bot, gm) -> tuple[bytes | None, str
     return data, media
 
 
-async def list_groups(limit: int = 300) -> list[dict]:
-    """Ulangan profillardagi guruhlar: [{id, title}], takrorlarsiz (eng so'nggi faollari birinchi)."""
+_groups_cache: tuple[float, list[dict]] | None = None
+_GROUPS_TTL = 300
+
+
+async def list_groups(limit: int | None = None, refresh: bool = False) -> list[dict]:
+    """Ulangan profillardagi BARCHA guruhlar (arxivdagilar ham) va kanallar: [{id, title, kind}], takrorlarsiz,
+    eng so'nggi faollari birinchi. 5 daqiqa keshda (tugma bosilganda qayta o'qilmasin)."""
+    global _groups_cache
+    if not refresh and limit is None and _groups_cache and time.time() - _groups_cache[0] < _GROUPS_TTL:
+        return _groups_cache[1]
     clients = [p["client"] for _, p in sorted(_profiles.items()) if p.get("state") == "ok" and p.get("client")]
     if not clients:
         raise RuntimeError("Shaxsiy profil ulanmagan.")
-    out, ids = [], set()
+    groups, channels, ids = [], [], set()
     for client in clients:
         async for d in client.iter_dialogs(limit=limit):
-            if d.is_group and d.id not in ids:
+            if d.id in ids:
+                continue
+            if d.is_group:
                 ids.add(d.id)
-                out.append({"id": d.id, "title": d.name or str(d.id)})
+                groups.append({"id": d.id, "title": d.name or str(d.id), "kind": "group"})
+            elif getattr(d, "is_channel", False):
+                ids.add(d.id)
+                channels.append({"id": d.id, "title": d.name or str(d.id), "kind": "channel"})
+    out = groups + channels
+    if limit is None:
+        _groups_cache = (time.time(), out)
     return out
 
 
