@@ -11,6 +11,7 @@ Guruhga hech qachon hech narsa yozilmaydi.
 Bot bilan shaxsiy chatda (faqat admin):
   /guruhlar       — kuzatilayotgan guruhlar, rejim va profil ulanishi holati
   /guruh_tanlash  — profilingizdagi guruhlar ro'yxati, tugma bilan yoqish/o'chirish
+  /oqish          — o'qish holati: profillar, guruhlarda oxirgi xabar, AI oxirgi natijasi va AI sinovi
 """
 import logging
 import time
@@ -38,6 +39,13 @@ router.callback_query.filter(IsAdmin())
 _seen: "OrderedDict[tuple[int, int], None]" = OrderedDict()
 _SEEN_MAX = 2000
 _last_ai_warning = {"t": 0.0}
+_alerts: dict[str, float] = {}           # reader_alert: kalit -> oxirgi yuborilgan vaqt
+# Oxirgi AI natijasi (holat uchun): "group" / "kirim" -> {"t", "ok", "error"}
+ai_state: dict[str, dict] = {}
+
+
+def note_ai(kind: str, ok: bool, error: str = "") -> None:
+    ai_state[kind] = {"t": time.time(), "ok": ok, "error": error}
 _group_titles: dict[int, str] = {}       # /guruh_tanlash ro'yxatidan: id -> nom
 
 MODE_NAMES = {
@@ -111,6 +119,30 @@ async def _notify(bot: Bot, text: str, kb=None, only: int | None = None):
     return first
 
 
+def _alert_ids() -> list[int]:
+    ids = set(config.GROUP_NOTIFY_IDS) | set(getattr(config, "KIRIM_NOTIFY_IDS", set()) or set())
+    return sorted(i for i in ids if i in config.ADMIN_IDS) or sorted(config.ADMIN_IDS)
+
+
+async def reader_alert(bot: Bot, text: str, key: str = "", gm=None, throttle: float = 1800) -> None:
+    """O'quvchi (user_reader.py) muammolari haqida adminlarga BOT orqali xabar. Bir xil kalit throttle soniyada
+    ko'pi bilan bir marta. Guruhga hech narsa yozilmaydi."""
+    now = time.time()
+    if key and throttle and now - _alerts.get(key, 0.0) < throttle:
+        return
+    if key:
+        _alerts[key] = now
+    if gm is not None:
+        link = message_link(gm)
+        if link:
+            text += f'\n<a href="{link}">Xabarni ochish</a>'
+    for uid in _alert_ids():
+        try:
+            await bot.send_message(uid, text, disable_web_page_preview=True)
+        except Exception as e:
+            logger.warning("O'quvchi ogohlantirishini %s ga yuborib bo'lmadi: %s", uid, e)
+
+
 # ----------------------------------------------------------------------
 # O'qilgan xabarni qayta ishlash (user_reader.py chaqiradi)
 # ----------------------------------------------------------------------
@@ -121,8 +153,10 @@ async def process_text(bot: Bot, gm: GroupMsg) -> None:
         parsed = await go.detect_text(gm.text, gm.sender_name)
     except AIError as e:
         logger.warning("Guruh xabari: AI xatosi: %s", e)
+        note_ai("group", False, str(e))
         await _ai_failed(bot, gm, e)
         return
+    note_ai("group", True)
     await handle_parsed(bot, gm, parsed, gm.text)
 
 
@@ -133,8 +167,10 @@ async def process_image(bot: Bot, gm: GroupMsg, image_b64: str, media_type: str)
         parsed = await go.detect_image(image_b64, media_type, gm.text, gm.sender_name)
     except AIError as e:
         logger.warning("Guruh rasmi: AI xatosi: %s", e)
+        note_ai("group", False, str(e))
         await _ai_failed(bot, gm, e)
         return
+    note_ai("group", True)
     await handle_parsed(bot, gm, parsed, gm.text or "[rasm]")
 
 
@@ -231,6 +267,7 @@ async def cmd_list(message: Message):
         who = f" ({esc(st['name'])})" if st.get("name") else ""
         lines.append(f"{st['n']}-profil{who}: {READER_STATE.get(st['state'], st['state'])}"
                      + (f" — {esc(st['error'])}" if st.get("error") else ""))
+    lines.append("Batafsil holat va AI sinovi: /oqish")
     lines.append("")
     for g in rows:
         lines.append(f"• {esc(g['title'] or '—')} (<code>{g['chat_id']}</code>)")
@@ -309,3 +346,65 @@ async def cb_toggle(callback: CallbackQuery):
         await callback.message.edit_reply_markup(reply_markup=_groups_kb(groups))
     except Exception:
         pass
+
+
+# ----------------------------------------------------------------------
+# /oqish — o'qish holati (nega zakaz / nakladnoy kelmayapti?)
+# ----------------------------------------------------------------------
+def _ago(t: float | None) -> str:
+    if not t:
+        return "hali yo'q"
+    sec = int(time.time() - t)
+    if sec < 90:
+        return f"{sec} soniya oldin"
+    if sec < 5400:
+        return f"{sec // 60} daqiqa oldin"
+    if sec < 172800:
+        return f"{sec // 3600} soat oldin"
+    return f"{sec // 86400} kun oldin"
+
+
+@router.message(Command("oqish"))
+async def cmd_status(message: Message):
+    import ai
+    import kirim
+    import user_reader
+    lines = ["<b>📡 Guruhlarni o'qish holati</b>", ""]
+    sts = user_reader.statuses()
+    if not sts:
+        lines.append(f"👤 Shaxsiy profil: {READER_STATE['off']}")
+    for st in sts:
+        who = f" ({esc(st['name'])})" if st.get("name") else ""
+        lines.append(f"👤 {st['n']}-profil{who}: {READER_STATE.get(st['state'], st['state'])}"
+                     + (f" — {esc(st['error'])}" if st.get("error") else ""))
+        if st["state"] == "ok":
+            lines.append(f"    oxirgi tekshiruv: {_ago(st.get('last_check'))}, oxirgi yangilanish: {_ago(st.get('last_event'))}")
+    titles = {g["chat_id"]: g.get("title") for g in order_groups_all()}
+    try:
+        import database
+        titles.update({g["chat_id"]: g.get("title") for g in database.kirim_groups_all()})
+    except Exception:
+        pass
+    zak, kir = go.watched_chats(), kirim.watched_chats()
+    lines.append("")
+    for name, chats in (("🛒 Zakaz guruhlari", zak), ("📥 Snabjeniya", kir)):
+        lines.append(f"{name}:" if chats else f"{name}: tanlanmagan")
+        for cid in sorted(chats):
+            lines.append(f"  • {esc(titles.get(cid) or cid)} — oxirgi xabar {_ago(user_reader._chat_seen_at.get(cid))}")
+    lines.append("")
+    for kind, name in (("group", "Zakaz AI"), ("kirim", "Snabjeniya AI")):
+        st = ai_state.get(kind)
+        if not st:
+            lines.append(f"🧠 {name}: hali ishlamagan (bot ishga tushgandan beri)")
+        elif st["ok"]:
+            lines.append(f"🧠 {name}: ✅ oxirgi marta {_ago(st['t'])} ishladi")
+        else:
+            lines.append(f"🧠 {name}: ❌ {_ago(st['t'])}: {esc(st['error'])}")
+    lines.append(f"⚙️ Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}")
+    try:
+        lines.append(f"🧪 AI sinovi: ✅ {esc(await ai.ping())}")
+    except ai.AIError as e:
+        lines.append(f"🧪 AI sinovi: ❌ {esc(ai.label())}: {esc(e)}")
+    except Exception as e:
+        lines.append(f"🧪 AI sinovi: ❌ {esc(e)}")
+    await message.answer("\n".join(lines), disable_web_page_preview=True)

@@ -309,6 +309,10 @@ GROUP_ORDER_STATE = os.getenv("GROUP_ORDER_STATE", "").strip()
 GROUP_PREFILTER = os.getenv("GROUP_PREFILTER", "1").strip().lower() not in ("0", "false", "no", "off", "")
 # 1 = adminlar va ishchilarning guruhdagi xabarlari buyurtma deb tekshirilmaydi («ok, yuboramiz» kabi javoblar)
 GROUP_SKIP_STAFF = os.getenv("GROUP_SKIP_STAFF", "1").strip().lower() not in ("0", "false", "no", "off", "")
+# Har necha soniyada guruhlardagi yangi xabarlar o'zi tekshiriladi (Telegram yangilanishi kelmay qolsa ham o'tkazib yuborilmaydi)
+GROUP_POLL_SEC = max(20, int(os.getenv("GROUP_POLL_SEC", "60") or 60))
+# Bot qayta ishga tushganda oradagi xabarlar shuncha soat ichidagisi o'qiladi (eskiroqlari o'tkazib yuboriladi)
+GROUP_CATCHUP_HOURS = float(os.getenv("GROUP_CATCHUP_HOURS", "6") or 6)
 
 # --- Snabjeniya: guruhga tashlangan postavshik nakladnoylari -> Оприходование (kirim.py, handlers/kirim.py) ---
 # Guruhni shaxsiy profilingiz o'qiydi (user_reader.py); guruh botdagi /kirim_guruh bilan tanlanadi yoki shu yerda ID bilan.

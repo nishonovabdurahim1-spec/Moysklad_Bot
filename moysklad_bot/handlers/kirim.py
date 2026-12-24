@@ -73,6 +73,7 @@ def _notify_ids() -> list[int]:
 # ----------------------------------------------------------------------
 async def process_image(bot: Bot, gm, image_b64: str, media_type: str) -> str | None:
     """Kartochka yuborilsa seans ID sini, aks holda None qaytaradi."""
+    from . import guruh as guruh_h
     from .guruh import message_link
     if not _first_time(gm.chat_id, gm.message_id):
         return None
@@ -81,12 +82,14 @@ async def process_image(bot: Bot, gm, image_b64: str, media_type: str) -> str | 
         inv = await kirim.read(image_b64, media_type, gm.text)
     except kirim.InvoiceError as e:
         logger.warning("Nakladnoy o'qilmadi: %s", e)
+        guruh_h.note_ai("kirim", False, str(e))
         if time.time() - _last_ai_warning["t"] > 1800:
             _last_ai_warning["t"] = time.time()
             for uid in _notify_ids():
                 await _safe_send(bot, uid, f"⚠️ <b>Snabjeniya: rasmni o'qib bo'lmadi</b>\n👥 {esc(gm.chat_title)} · "
                                            f"✍️ {esc(gm.sender_name)}\n{esc(e)}" + (f'\n<a href="{link}">Xabarni ochish</a>' if link else ""))
         return
+    guruh_h.note_ai("kirim", True)
     if not inv["is_invoice"]:
         logger.info("Snabjeniya: rasm nakladnoy emas (%s, %s)", gm.chat_title, gm.message_id)
         return
@@ -503,7 +506,8 @@ async def cmd_kirim(message: Message):
         f"👤 Shaxsiy profil: {'✅ ulangan' if st == 'ok' else esc(st)}\n"
         f"📌 Izohlar: {len(database.kirim_notes_all())} ta (/kirim_izohlar)\n"
         f"🧠 O'rgatilgan nomlar: {len(database.kirim_aliases_all())} ta (/kirim_lugat)\n\n"
-        "Guruhga nakladnoy rasmi tashlansa, sizga kartochka keladi. «✅ Tasdiqlash» bosmaguningizcha omborga hech narsa "
+        "Guruhga nakladnoy rasmi tashlansa (o'zingiz tashlasangiz ham), sizga kartochka keladi. Kelmayotgan bo'lsa: /oqish\n\n"
+        "«✅ Tasdiqlash» bosmaguningizcha omborga hech narsa "
         "qo'shilmaydi.\n\n/kirim_izoh matn — doimiy qoida qo'shish\n/kirim_tarix — nazorat: oxirgi nakladnoylar")
 
 

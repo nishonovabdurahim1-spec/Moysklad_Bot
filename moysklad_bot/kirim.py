@@ -123,15 +123,20 @@ async def read(image_b64: str, media_type: str = "image/jpeg", caption: str = ""
         text += f"\nRasm tagidagi yozuv: {caption.strip()}"
     blocks = [{"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
               {"type": "text", "text": text}]
-    try:
-        raw = await ai.ask(notes_prompt(comment), blocks, max_tokens=3000)
-    except ai.AIError as e:
-        raise InvoiceError(str(e)) from e
-    try:
-        return build(_extract_json(raw))
-    except ValueError as e:
-        logger.error("Nakladnoy javobini o'qib bo'lmadi: %s | %s", e, raw[:300])
-        raise InvoiceError("Rasmdagi nakladnoyni tushunib bo'lmadi.") from e
+    system = notes_prompt(comment)
+    raw = ""
+    for attempt in range(2):                               # javob JSON bo'lmasa bir marta qayta so'raladi
+        try:
+            raw = await ai.ask(system, blocks, max_tokens=4000)
+        except ai.AIError as e:
+            raise InvoiceError(str(e)) from e
+        try:
+            return build(_extract_json(raw))
+        except (ValueError, AttributeError, TypeError) as e:
+            logger.error("Nakladnoy javobini o'qib bo'lmadi (%d): %s | %s", attempt + 1, e, raw[:300])
+            blocks = blocks[:1] + [{"type": "text", "text": text + "\nJavobing JSON emas edi yoki chala qoldi. "
+                                    "FAQAT bitta to'liq JSON obyekt qaytar, boshqa hech narsa yozma."}]
+    raise InvoiceError("AI javobini tushunib bo'lmadi (JSON emas). Rasmni qayta tashlang yoki /ai_test bilan AI'ni tekshiring.")
 
 
 # ----------------------------------------------------------------------

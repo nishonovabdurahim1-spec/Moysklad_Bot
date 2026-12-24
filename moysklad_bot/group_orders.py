@@ -42,14 +42,20 @@ SYSTEM_PROMPT = (
     "- Miqdor yozilmagan bo'lsa quantity 1.\n"
     "- quantity har doim son (\"ikkita\" -> 2, \"5ta\" -> 5).\n"
     "- Mahsulot nomini o'zgartirma va tarjima qilma, xabardagidek yoz.\n"
-    "- is_order false bo'lsa items bo'sh ro'yxat bo'lsin."
+    "- is_order false bo'lsa items bo'sh ro'yxat bo'lsin.\n"
+    "- Bir xabarda bir nechta mahsulot bo'lishi mumkin (har qatorda yoki vergul bilan): har birini alohida item qil.\n"
+    "- «Пломбир 10», «10 Пломбир», «Пломбир - 10 ta», «Пломбир х10» — hammasi quantity 10.\n"
+    "- Korobka/quti/ящик/коробка deyilsa unit shu bo'lsin; aks holda unit bo'sh satr yoki «dona».\n"
+    "- Do'kon/tochka nomi xabar boshida yoki oxirida alohida qatorda yozilishi mumkin — uni counterparty ga yoz.\n"
+    "- Rasm bo'lsa: undagi qo'lda yoki bosma yozilgan ro'yxatni o'qi (chek, daftar, skrinshot)."
 )
 
 # Miqdorga ishora qiluvchi so'zlar (raqamsiz buyurtmalar uchun): «ikkita cola», «bitta quti»...
 _QTY_WORDS = re.compile(
     r"\d|\b(bitta|ikkita|uchta|to'rtta|tortta|beshta|oltita|yettita|sakkizta|to'qqizta|o'nta|ta|dona|quti|"
     r"blok|pachka|kg|kilo|litr|yashik|korobka|shtuk|"
-    r"одну|один|две|два|три|пять|шт|штук|коробк\w*|ящик\w*|пачк\w*|блок\w*|кг|литр\w*)\b",
+    r"одну|один|две|два|три|пять|шт|штук|коробк\w*|ящик\w*|пачк\w*|блок\w*|кг|литр\w*|"
+    r"zakaz\w*|заказ\w*|buyurtma\w*|буюртма\w*|kerak|керак|нужн\w*|надо)\b",
     re.IGNORECASE,
 )
 
@@ -96,12 +102,19 @@ def _normalize(data: dict) -> dict:
 
 
 async def _ask(content: list) -> dict:
-    text = await ai.ask(SYSTEM_PROMPT, content, max_tokens=1500)   # AIError ko'tarishi mumkin
-    try:
-        return _normalize(_extract_json(text))
-    except (ValueError, AttributeError) as e:
-        logger.warning("Guruh xabari: AI javobini o'qib bo'lmadi: %s | %s", e, text[:300])
+    """AI javobi JSON bo'lmasa bir marta qayta so'raladi; yana bo'lmasa AIError (adminga aytiladi —
+    avval bunday javob jimgina «buyurtma emas» deb tashlab yuborilardi)."""
+    text = ""
+    for attempt in range(2):
+        text = await ai.ask(SYSTEM_PROMPT, content, max_tokens=2000)   # AIError ko'tarishi mumkin
+        try:
+            return _normalize(_extract_json(text))
+        except (ValueError, AttributeError, TypeError) as e:
+            logger.warning("Guruh xabari: AI javobini o'qib bo'lmadi (%d): %s | %s", attempt + 1, e, text[:300])
+            content = content + [{"type": "text", "text": "Javobing JSON emas edi. FAQAT bitta JSON obyekt qaytar."}]
+    if text.strip() and "{" not in text:                 # oddiy gap bilan javob berdi («bu buyurtma emas»)
         return {"is_order": False, "counterparty": "", "items": [], "comment": ""}
+    raise ai.AIError("AI bo'sh yoki chala javob qaytardi. /ai_test bilan AI'ni tekshiring.")
 
 
 async def detect_text(text: str, sender: str = "") -> dict:
