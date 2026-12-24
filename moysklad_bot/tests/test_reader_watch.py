@@ -212,9 +212,10 @@ def test_prefilter_lets_order_words_through(text):
 def test_status_command(monkeypatch):
     monkeypatch.setattr(ai, "ping", AsyncMock(return_value="Claude (m) ishlayapti, rasm qabul qiladi."))
     guruh.note_ai("kirim", False, "AI kaliti noto'g'ri")
-    m = SimpleNamespace(answer=AsyncMock())
+    sent = SimpleNamespace(edit_text=AsyncMock())
+    m = SimpleNamespace(answer=AsyncMock(return_value=sent))
     run(guruh.cmd_status(m))
-    text = m.answer.await_args.args[0]
+    text = sent.edit_text.await_args.args[0]
     assert "Snabjeniya AI: ❌" in text and "AI sinovi: ✅" in text
 
 

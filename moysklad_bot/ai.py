@@ -448,7 +448,7 @@ async def _gemini_transcribe(data: bytes, mime: str, ping: bool = False) -> str:
                 return await _gemini_once(model, parts, 5 if ping else None)
             except _VoiceError as e:
                 status = e.status
-                if e.status in _RETRY_STATUS and attempt < len(VOICE_RETRY_DELAYS):
+                if e.status in _RETRY_STATUS and attempt < len(VOICE_RETRY_DELAYS) and not ping:
                     await asyncio.sleep(VOICE_RETRY_DELAYS[attempt])
                     continue
                 errors.append(str(e))

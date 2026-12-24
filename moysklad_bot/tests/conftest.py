@@ -118,3 +118,13 @@ def no_group_merge(monkeypatch):
     """Guruh xabarlari testlarda darrov o'qiladi (ketma-ket xabarlarni kutish o'chiq)."""
     import config
     monkeypatch.setattr(config, "GROUP_MERGE_SEC", 0)
+
+
+@pytest.fixture(autouse=True)
+def fast_status(monkeypatch):
+    """/oqish sinov keshi testlar orasida tozalanadi; MoySklad tezlik cheklovi testlarni sekinlashtirmaydi."""
+    import moysklad_api
+    from handlers import guruh
+    guruh._checks.clear()
+    monkeypatch.setattr(moysklad_api, "RATE_MAX", 10_000)
+    moysklad_api._pause_until["t"] = 0.0

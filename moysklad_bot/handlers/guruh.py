@@ -676,7 +676,6 @@ def _ago(t: float | None) -> str:
 
 @router.message(Command("oqish"))
 async def cmd_status(message: Message):
-    import ai
     import kirim
     import user_reader
     lines = ["<b>📡 Guruhlarni o'qish holati</b>", ""]
@@ -710,20 +709,54 @@ async def cmd_status(message: Message):
             lines.append(f"🧠 {name}: ✅ oxirgi marta {_ago(st['t'])} ishladi")
         else:
             lines.append(f"🧠 {name}: ❌ {_ago(st['t'])}: {esc(st['error'])}")
-    try:
-        lines.append(f"🎤 Ovozli xabarlar: {esc(await ai.voice_ping())}")
-    except ai.AIError as e:
-        lines.append(f"🎤 Ovozli xabarlar: ❌ {esc(e)}")
-    except Exception as e:
-        lines.append(f"🎤 Ovozli xabarlar: ❌ tekshirib bo'lmadi ({esc(e)})")
     lines.append(f"⚙️ Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}")
+    cached = _checks.get("res") if time.time() - _checks.get("t", 0) < CHECK_TTL else None
+    if cached:
+        await message.answer("\n".join(lines + cached + [f"<i>(sinov {_ago(_checks['t'])})</i>"]),
+                             disable_web_page_preview=True)
+        return
+    sent = await message.answer("\n".join(lines + ["⏳ AI va ovoz tekshirilmoqda (20 soniyagacha)..."]),
+                                disable_web_page_preview=True)
+    res = await run_checks()
+    text = "\n".join(lines + res)
     try:
-        lines.append(f"🧪 AI sinovi: ✅ {esc(await ai.ping())}")
-    except ai.AIError as e:
-        lines.append(f"🧪 AI sinovi: ❌ {esc(ai.label())}: {esc(e)}")
-    except Exception as e:
-        lines.append(f"🧪 AI sinovi: ❌ {esc(e)}")
-    await message.answer("\n".join(lines), disable_web_page_preview=True)
+        await sent.edit_text(text, disable_web_page_preview=True)
+    except Exception:
+        await message.answer(text, disable_web_page_preview=True)
+
+
+CHECK_TTL = 300          # AI/ovoz sinovi natijasi 5 daqiqa saqlanadi (/oqish har safar 20 soniya kutmasin)
+CHECK_TIMEOUT = 20
+_checks: dict = {}
+
+
+async def run_checks() -> list[str]:
+    """AI va ovoz sinovlari bir vaqtda, har biri ko'pi bilan CHECK_TIMEOUT soniya."""
+    import ai
+
+    async def voice():
+        try:
+            return f"🎤 Ovozli xabarlar: {esc(await asyncio.wait_for(ai.voice_ping(), CHECK_TIMEOUT))}"
+        except asyncio.TimeoutError:
+            return f"🎤 Ovozli xabarlar: ⏳ {CHECK_TIMEOUT} soniyada javob kelmadi (xizmat band)"
+        except ai.AIError as e:
+            return f"🎤 Ovozli xabarlar: ❌ {esc(e)}"
+        except Exception as e:
+            return f"🎤 Ovozli xabarlar: ❌ tekshirib bo'lmadi ({esc(e)})"
+
+    async def main_ai():
+        try:
+            return f"🧪 AI sinovi: ✅ {esc(await asyncio.wait_for(ai.ping(), CHECK_TIMEOUT))}"
+        except asyncio.TimeoutError:
+            return f"🧪 AI sinovi: ⏳ {CHECK_TIMEOUT} soniyada javob kelmadi"
+        except ai.AIError as e:
+            return f"🧪 AI sinovi: ❌ {esc(ai.label())}: {esc(e)}"
+        except Exception as e:
+            return f"🧪 AI sinovi: ❌ {esc(e)}"
+
+    res = list(await asyncio.gather(voice(), main_ai()))
+    _checks.update(t=time.time(), res=res)
+    return res
 
 
 @router.message(Command("xulosa"))

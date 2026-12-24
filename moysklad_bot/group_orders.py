@@ -218,9 +218,30 @@ async def resolve_learned(draft: dict, raw_items: list[dict]) -> None:
             await _add_suggestions(u)
 
 
+_SUG_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_SUG_TTL = 600
+
+
 async def _add_suggestions(u: dict) -> None:
+    """Katalogdan o'xshashlar (ko'pi bilan 3 tasi MoySklad'dan narxi bilan olinadi; 10 daqiqa kesh — bir xil nom
+    takror kelsa MoySklad'ga qayta so'rov yuborilmaydi)."""
+    import time as _t
+    key = group_learn.akey(u["query"])
+    hit = _SUG_CACHE.get(key)
+    if hit and _t.time() - hit[0] < _SUG_TTL:
+        have = {o["product_id"] for o in u["options"]}
+        u["options"] += [o for o in hit[1] if o["product_id"] not in have][:max(0, 5 - len(u["options"]))]
+        return
+    before = len(u["options"])
+    await _fetch_suggestions(u)
+    _SUG_CACHE[key] = (_t.time(), u["options"][before:])
+    while len(_SUG_CACHE) > 300:
+        _SUG_CACHE.pop(next(iter(_SUG_CACHE)))
+
+
+async def _fetch_suggestions(u: dict) -> None:
     have = {o["product_id"] for o in u["options"]}
-    for cand in await group_learn.suggestions(u["query"]):
+    for cand in (await group_learn.suggestions(u["query"]))[:3]:
         if cand["id"] in have or len(u["options"]) >= 5:
             continue
         try:

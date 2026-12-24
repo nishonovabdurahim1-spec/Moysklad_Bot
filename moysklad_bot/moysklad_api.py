@@ -114,6 +114,29 @@ def _sem() -> asyncio.Semaphore:
     return _sems[loop]
 
 
+# Tezlik cheklovi: MoySklad 3 soniyada 45 ta so'rovdan ko'pini 429 bilan qaytaradi. Biz 3 soniyada 36 tadan
+# oshirmaymiz; 429 kelsa hamma so'rovlar birga (bittasi emas) Retry-After tugaguncha kutadi.
+RATE_WINDOW, RATE_MAX = 3.0, 36
+_stamps: dict[int, list[float]] = {}
+_pause_until = {"t": 0.0}
+
+
+async def _throttle() -> None:
+    loop = asyncio.get_running_loop()
+    st = _stamps.setdefault(id(loop), [])
+    while True:
+        now = loop.time()
+        if _pause_until["t"] > now:
+            await asyncio.sleep(_pause_until["t"] - now)
+            continue
+        while st and now - st[0] > RATE_WINDOW:
+            st.pop(0)
+        if len(st) < RATE_MAX:
+            st.append(now)
+            return
+        await asyncio.sleep(max(0.01, RATE_WINDOW - (now - st[0])))
+
+
 def _retry_after(resp) -> float | None:
     """MoySklad 429 da kutish vaqtini millisekundda beradi (X-Lognex-Retry-After); bo'lmasa None."""
     for h in ("X-Lognex-Retry-After", "Retry-After"):
@@ -137,6 +160,7 @@ async def _request(method: str, path: str, *, params: dict | None = None,
     while True:
         wait_429 = None
         try:
+            await _throttle()
             async with _sem(), _get_session().request(
                 method, url, headers=_headers(), params=params, json=json_body
             ) as resp:
@@ -159,6 +183,9 @@ async def _request(method: str, path: str, *, params: dict | None = None,
             if _RATE_LIMIT_DELAYS[rl_attempt] == 0:             # testlar uchun: kutmasdan
                 delay = 0
             logger.warning("MoySklad 429 (%s), %.1f s kutilmoqda (%s/%s)", path, delay, rl_attempt + 1, len(_RATE_LIMIT_DELAYS))
+            if delay:
+                loop_t = asyncio.get_running_loop().time()
+                _pause_until["t"] = max(_pause_until["t"], loop_t + delay)   # boshqa so'rovlar ham kutadi
             await asyncio.sleep(delay)
             rl_attempt += 1
             continue

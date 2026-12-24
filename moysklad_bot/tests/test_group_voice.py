@@ -121,9 +121,10 @@ def test_status_shows_voice_error(monkeypatch):
     monkeypatch.setattr(config, "GEMINI_API_KEY", "g")
     monkeypatch.setattr(ai, "ping", AsyncMock(return_value="ok"))
     monkeypatch.setattr(ai, "voice_ping", AsyncMock(side_effect=ai.AIError("HTTP 400: yomon")))
-    m = SimpleNamespace(answer=AsyncMock())
+    sent = SimpleNamespace(edit_text=AsyncMock())
+    m = SimpleNamespace(answer=AsyncMock(return_value=sent))
     run(guruh.cmd_status(m))
-    assert "Ovozli xabarlar: ❌ HTTP 400: yomon" in m.answer.await_args.args[0]
+    assert "Ovozli xabarlar: ❌ HTTP 400: yomon" in sent.edit_text.await_args.args[0]
 
 
 def test_anymodel_chat_audio_used_first(monkeypatch):
