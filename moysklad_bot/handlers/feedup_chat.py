@@ -338,9 +338,8 @@ async def cb_go(cb: CallbackQuery):
             if dup:
                 o["dup"] = dup
                 continue
-            desc = f"Feed Up №{od['order_no']}" + (f" · {od['comment']}" if od["comment"] else "")
-            try:
-                doc = await feedup.create_demand(o["pick"]["id"], store["id"], o["qty"], desc)
+            try:      # Feed Up otgruzkasiga izoh yozilmaydi (takror tekshiruvi zakaz № bo'yicha bot bazasida)
+                doc = await feedup.create_demand(o["pick"]["id"], store["id"], o["qty"])
             except Exception as e:
                 logger.exception("Feed Up otgruzkasi yaratilmadi: %s", od["order_no"])
                 o["error"] = f"Yaratilmadi: {e}"

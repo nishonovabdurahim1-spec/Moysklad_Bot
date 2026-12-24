@@ -67,3 +67,34 @@ def test_album_of_25_photos_goes_into_one_list(monkeypatch):
     assert "Feed Up zakazlari: 24 ta" in card.text and "1 ta rasmni o'qib bo'lmadi" in card.text
     assert card.kb[0] == "✅ 24 ta otgruzka yaratish"
     assert log[-1] is card                                          # ro'yxat chatning eng pastida
+
+
+def test_created_shipment_has_no_comment(monkeypatch):
+    import database
+    calls = []
+
+    async def cd(agent_id, store_id, qty, description=""):
+        calls.append(description)
+        return {"id": "D1", "name": "777"}
+
+    async def ds(uid):
+        return None, {"id": "S1", "name": "Ombor"}
+    monkeypatch.setattr(feedup, "create_demand", cd)
+    monkeypatch.setattr(fc, "default_selection", ds)
+    monkeypatch.setattr(database, "save_document", lambda *a, **k: None)
+    log = []
+    o = feedup_photo.build(ai_json("11 Малика(023)", "no-izoh-1", "", 1, "Assorti"))
+    s = fc._new_session(9, FakeMsg(log, uid=9))
+    s["orders"].append({"order": o, "cands": [], "pick": {"id": "A", "name": "Feed Up - Малика"}, "by": "kod",
+                        "qty": [5, 5, 5, 5], "names": PRODUCTS, "how": "teng", "dup": None, "result": None,
+                        "error": None, "asked": True})
+
+    class CB:
+        data = f"fu:go:{s['sid']}"
+        from_user = type("U", (), {"id": 9, "full_name": "t"})()
+        message = FakeMsg(log, uid=9)
+
+        async def answer(self, *a, **k):
+            pass
+    asyncio.run(fc.cb_go(CB()))
+    assert calls == [""] and s["orders"][0]["result"] == "777"
