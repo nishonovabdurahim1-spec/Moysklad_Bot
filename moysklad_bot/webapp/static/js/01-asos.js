@@ -24,6 +24,12 @@ const DIR_META = {
 // Faqat o'zimizning doimiy SVG chizmalari (foydalanuvchi ma'lumoti emas) — xavfsiz.
 // class="f" — duoton mavzularda yarim shaffof to'ldiriladigan qism (boshqa mavzularda ko'rinmaydi).
 const ICONS = {
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  ruler: '<path d="M3 15L15 3l6 6L9 21z"/><path d="M7 11l2 2M10 8l2 2M13 5l2 2"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   doc: '<path class="f" d="M7 3h7l5 5v13H7z"/><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/>',
   stock: '<path class="f" d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   hist: '<circle class="f" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -101,6 +107,9 @@ function pimg(name, id, has, small) {
 }
 
 /* XSS-xavfsiz DOM yasovchi: matn doim textContent orqali qo'yiladi */
+// Jiddiy (premium) ko'rinish: matn boshidagi emoji olib tashlanadi — interfeysda faqat so'z va chiziqli ikonkalar
+const LEAD_EMOJI = /^(?:[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]+\s*)+/u;
+const plainText = (t) => typeof t === "string" ? t.replace(LEAD_EMOJI, "") : t;
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -110,7 +119,7 @@ function el(tag, attrs, ...kids) {
     else if (k === "value") n.value = v;
     else n.setAttribute(k, v === true ? "" : v);
   }
-  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(plainText(kid)));
   return n;
 }
 
@@ -206,7 +215,8 @@ const total = () => S.cart.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i
 
 /* ---------- ko'rinish ---------- */
 function goTab(key) {
-  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.mk.open = false; S.vl.open = S.role === "worker" && key === "doc";
+  S.tab = key; S.od = null; S.cd = null; S.fu.open = false; S.mk.open = false; S.vl.open = S.role === "worker" && key === "doc"; S.fromHome = false;
+  if (key === "home") loadSummary();
   if (key === "hist") resetHistory();
   if (key === "ord") { if (S.ship.rows) loadShip(true); else resetShip(); resetOrd(); }   // eski ro'yxat darrov ko'rinadi, yangisi fonda keladi
   if (key === "cust") resetCust();
@@ -227,7 +237,8 @@ function render() {
   const pending = S.ship.sum ? (S.ship.sum.new || 0) + (S.ship.sum.pending || 0) : 0;
   const tab = (key, ico, label, badge) => el("button", {class: "tab" + (S.tab === key ? " on" : ""), onclick: () => goTab(key)},
     /^[a-z]/.test(ico) ? icon(ico) : el("span", {class: "emo"}, ico), el("span", {}, label), badge ? el("i", {class: "nb"}, String(badge)) : null);
-  const main = S.tab === "doc" ? docView()
+  const main = S.tab === "home" ? homeView()
+    : S.tab === "doc" ? docView()
     : S.tab === "ord" ? (S.od ? odView() : ordView())
     : S.tab === "cust" ? (S.cd ? cdView() : custView())
     : S.tab === "stock" ? stockView()
@@ -235,11 +246,9 @@ function render() {
     : S.tab === "ab" ? abarotView() : historyView();
   $app.replaceChildren(...[
     el("header", {class: "hdr"},
-      el("div", {class: "brand"}, el("div", {class: "logo"}, icon("logo")), el("span", {}, "MoySklad", el("i"))),
+      el("div", {class: "brand"}, el("span", {class: "wm"}, "CONO")),
       el("div", {class: "hr"},
         // ikonka ostida yozuv: ishchilar nima qilishini o'qib biladi. Tun/Kun — bosilganda nima bo'lishini ko'rsatadi
-        el("button", {class: "themebtn", "aria-label": "Rang: " + SKINS[document.documentElement.dataset.skin][0] + " (keyingisi)", onclick: nextSkin},
-          icon("palette"), el("span", {}, "Rang")),
         el("button", {class: "themebtn themetog", "aria-label": document.documentElement.dataset.theme === "dark" ? "Yorug' (kunduzgi) ko'rinish" : "Qorong'i (tungi) ko'rinish", onclick: toggleTheme},
           icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon"), el("span", {}, document.documentElement.dataset.theme === "dark" ? "Kun" : "Tun")))),
     el("main", {class: entering ? "enter" : ""}, main),
@@ -247,8 +256,9 @@ function render() {
     el("nav", {class: "nav" + (S.role === "worker" || S.role === "sklad" ? " few" : "")},     // 2-3 bo'lim: kattaroq ikonka va yozuv
       ...(S.role === "worker" ? [tab("doc", "truck", "Viloyat"), tab("ord", "out", "Otgruzka"), tab("vn", "vanna", "Vanna")] :
         S.role === "sklad" ? [tab("stock", "count", "Sanash"), tab("ab", "turn", "Abarot")] :
-        [tab("doc", "doc", "Hujjat"), tab("ord", "cart", "Zakaz", pending), tab("cust", "cust", "Mijoz"),
-         tab("stock", "stock", "Qoldiq"), tab("vn", "vanna", "Vanna"), tab("hist", "hist", "Tarix")]))
+        // ish tartibi bo'yicha: Bosh (kun holati) → kelgan zakazlar → hujjat yozish → ombor → vanna → mijozlar; Tarix — Bosh sahifada
+        [tab("home", "home", "Bosh"), tab("ord", "cart", "Zakaz", pending), tab("doc", "doc", "Hujjat"),
+         tab("stock", "stock", "Qoldiq"), tab("vn", "vanna", "Vanna"), tab("cust", "cust", "Mijoz")]))
   ].filter(Boolean));
   if (!entering && sy > 0) window.scrollTo(0, sy);
   if (focus) {
@@ -269,9 +279,11 @@ function backAction() {          // hozirgi ko'rinishdan bir qadam orqaga qaytis
   if (S.cd) return () => { S.cd = null; render(); };
   if (S.tab === "vn" && S.vn.add) return () => { S.vn.add = null; render(); };
   if (S.tab === "vn" && S.vn.cafe) return vnClose;
-  if (S.fu && S.fu.open) return () => { S.fu.open = false; render(); };
-  if (S.mk && S.mk.open) return () => { S.mk.open = false; S.mk.edit = null; render(); };
-  if (S.vl && S.vl.open && S.role !== "worker") return () => { S.vl.open = false; render(); };
+  const home = () => { if (S.fromHome) { S.fromHome = false; S.tab = "home"; loadSummary(); } render(); window.scrollTo(0, 0); };
+  if (S.fu && S.fu.open) return () => { S.fu.open = false; home(); };
+  if (S.mk && S.mk.open) return () => { S.mk.open = false; S.mk.edit = null; home(); };
+  if (S.vl && S.vl.open && S.role !== "worker") return () => { S.vl.open = false; home(); };
+  if (S.fromHome && S.tab === "ord" && (S.zv === "std" || S.zv === "cm")) return () => { S.zv = "ship"; home(); };
   return null;
 }
 function tgSync(submitShown) {
@@ -370,6 +382,78 @@ function select(options, value, onchange, placeholder) {
   return s;
 }
 
+/* ---------- Bosh sahifa: kun holati va ishlar kun tartibida ----------
+   Ertalab: kelgan zakazlarni ko'rish → Feed Up / Makro / viloyatdan kelganini kiritish → qo'lda hujjat → ombor va hisob. */
+const UZ_MON = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
+const UZ_DAY = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
+function tkToday() {           // Toshkent sanasi (qurilma vaqt zonasidan qat'i nazar)
+  const d = new Date(Date.now() + (300 + new Date().getTimezoneOffset()) * 60000);
+  return d.getDate() + " " + UZ_MON[d.getMonth()] + ", " + UZ_DAY[d.getDay()];
+}
+let sumBusy = false;
+function loadSummary() {
+  if (S.role !== "admin" || sumBusy) return;
+  sumBusy = true;
+  api("/api/summary").then(sum => { S.ship.sum = sum; if (S.tab === "home" || S.tab === "ord") render(); }).catch(() => {}).finally(() => { sumBusy = false; });
+}
+function fmtMln(v) {           // 15 120 000 -> "15,1 mln"
+  if (!v) return "0";
+  return v >= 1e6 ? (Math.round(v / 1e5) / 10).toString().replace(".", ",") + " mln" : fmt(Math.round(v));
+}
+function fmtShort(v) {         // KPI uchun: [son, birlik] — 15 120 000 -> ["15,1", "mln so'm"]
+  v = Number(v) || 0;
+  if (v >= 1e6) return [(Math.round(v / 1e5) / 10).toString().replace(".", ","), "mln so'm"];
+  if (v >= 1e3) return [String(Math.round(v / 1e3)), "ming so'm"];
+  return [String(Math.round(v)), "so'm"];
+}
+function hmRow(ico, title, sub, onclick, count) {
+  return el("button", {class: "hm-row", onclick},
+    el("span", {class: "hi"}, icon(ico)),
+    el("span", {class: "tx"}, el("b", {}, title), sub ? el("small", {}, sub) : null),
+    count != null ? el("span", {class: "ct"}, String(count)) : null,
+    el("span", {class: "cv"}, icon("chev")));
+}
+function hmOpen(fn) { return () => { S.od = null; S.cd = null; S.fu.open = false; S.mk.open = false; S.vl.open = false; fn(); S.fromHome = true; render(); window.scrollTo(0, 0); }; }
+function homeView() {
+  const s = S.ship.sum || {}, has = !!S.ship.sum;
+  const n = (v) => has ? String(v || 0) : "–";
+  const toOrd = (zv) => () => { goTab("ord"); S.zv = zv; render(); };
+  const newDoc = (k) => () => {
+    goTab("doc"); S.dir = k; if (k === "loss") S.cp = null;
+    if (k === "customerorder") applyOrgRule(); else restoreOrg();
+    applyPaymentDefault(); render();
+  };
+  const kpi = (v, t, on, hot) => el("button", {class: "k" + (hot ? " hot" : ""), onclick: on}, el("b", {}, v), el("span", {}, t));
+  return [
+    el("div", {class: "hm-head"},
+      el("div", {class: "hm-date"}, tkToday()),
+      el("h1", {class: "hm-title"}, "Bugungi", el("br"), el("span", {}, "ish"))),
+    el("div", {class: "hm-kpi"},
+      kpi(n(s.new), "yangi zakaz", toOrd("ship"), has && s.new > 0),
+      kpi(n(s.pending), "otgruzkaga tayyor", toOrd("ship")),
+      kpi(has ? fmtShort(s.today_sum)[0] : "–", (has ? fmtShort(s.today_sum)[1] + " " : "") + "bugun otgruzildi", toOrd("dem"))),
+    el("section", {class: "hm-sec"}, el("h2", {}, "Zakazlar", el("small", {}, "1")),
+      hmRow("cart", "Kelgan zakazlar", has ? (s.new || 0) + " ta yangi, " + (s.pending || 0) + " ta otgruzkaga tayyor" : "Yangi va tayyor zakazlar", toOrd("ship"), has ? (s.new || 0) + (s.pending || 0) : null),
+      hmRow("out", "Otgruzkalar", has ? "Bugun " + (s.today_count || 0) + " ta · " + fmtMln(s.today_sum) + " so'm" : "Bugungi otgruzkalar", toOrd("dem"))),
+    el("section", {class: "hm-sec"}, el("h2", {}, "Kiritish", el("small", {}, "2")),
+      hmRow("bolt", "Feed Up zakaz", "Matndan tezkor zakaz", hmOpen(() => { S.tab = "doc"; S.fu.open = true; applyOrgRule(); })),
+      hmRow("bag", "Makro", "Excel zakaz, filiallar va mahsulotlar", hmOpen(() => { S.tab = "doc"; S.mk.open = true; S.mk.data = null; S.mk.err = null; S.mk.res = null; })),
+      hmRow("truck", "Viloyat nakladnoylari", "Viloyatga yuk xati", hmOpen(() => { S.tab = "ord"; S.zv = "vl"; S.vl.open = true; applyOrgRule(); if (S.vl.list === null) vlLoad(); }))),
+    el("section", {class: "hm-sec"}, el("h2", {}, "Yangi hujjat", el("small", {}, "3")),
+      hmRow("ord", "Zakaz", "Mijoz buyurtmasi", newDoc("customerorder")),
+      hmRow("out", "Chiqim", "Mijozga otgruzka", newDoc("demand")),
+      hmRow("in", "Kirim", "Postavshikdan", newDoc("supply")),
+      hmRow("trash", "Списание", "Hisobdan chiqarish", newDoc("loss"))),
+    el("section", {class: "hm-sec"}, el("h2", {}, "Ombor va hisob", el("small", {}, "4")),
+      hmRow("stock", "Qoldiq", "Ombordagi mahsulotlar, sanash", () => goTab("stock")),
+      hmRow("vanna", "Vanna", "Kafelardagi vannalar", () => goTab("vn")),
+      hmRow("cust", "Mijozlar", "Savdo va qarzlar", () => goTab("cust")),
+      hmRow("hist", "Tarix", "Yaratilgan hujjatlar", () => goTab("hist")),
+      hmRow("ruler", "Standartlar", "Mahsulot standartlari", hmOpen(() => { S.tab = "ord"; S.zv = "std"; S.std.sel = null; })),
+      hmRow("chat", "Izoh tekshiruvi", "Zakaz izohlaridagi mahsulotlar", hmOpen(() => { S.tab = "ord"; S.zv = "cm"; })))
+  ];
+}
+
 function docView() {
   if (S.done) {
     return el("div", {class: "card done"},
@@ -388,8 +472,7 @@ function docView() {
   if (S.vl.open) return vilView();
   const p = pay();
   return [
-    el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.mk.open = true; S.mk.data = null; S.mk.err = null; S.mk.res = null; render(); window.scrollTo(0, 0); }}, "🛒 Makro: filial va mahsulotlar"),
-    el("button", {class: "more", style: "margin:0 0 10px", onclick: () => { S.fu.open = true; applyOrgRule(); render(); window.scrollTo(0, 0); }}, "🍦 Feed Up tezkor zakaz"),
+    el("h1", {class: "pg-title"}, S.dir === "customerorder" ? "Yangi zakaz" : "Yangi hujjat"),
     el("div", {class: "seg2", role: "tablist"}, Object.entries(DIR_META).map(([k, m]) =>
       el("button", {class: S.dir === k ? "on" : "", role: "tab", "aria-selected": String(S.dir === k), onclick: () => {
         S.dir = k; if (k === "loss") S.cp = null;

@@ -21,6 +21,7 @@
   }
   S.boot = boot;
   S.role = boot.role || "admin";                 // «worker» — faqat Viloyat yozadi, qolganini ko'radi (o'zgartira olmaydi)
+  if (S.role === "admin") S.tab = "home";      // rahbar: Bosh sahifa — kun holati va ishlar tartibda
   if (S.role === "worker") { S.vl.open = true; S.zv = "dem"; vlLoad(); document.body.classList.add("worker"); }
   if (S.role === "sklad") {                      // skladchi: faqat «Sanash» (o'z ombori, o'z guruhi) va «Abarot»
     S.tab = "stock"; S.stockMode = "count"; document.body.classList.add("sklad");

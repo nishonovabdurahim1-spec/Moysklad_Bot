@@ -113,12 +113,12 @@ function ordView() {
   const top = el("div", {class: "card"}, el("div", {class: "seg two", style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow:visible"},
     (W ? [["dem", "📤 Otgruzka"], ["ab", "🔄 Abarot"]] : [["ship", "🆕 Zakaz" + (nNew ? " · " + nNew : "")], ["dem", "📤 Otgruzka"], ["all", "🧾 Hammasi"], ["ab", "🔄 Abarot"]]).map(([k, label]) =>
       el("button", {class: S.zv === k ? "on" : "", onclick: () => { S.zv = k; render(); }}, label))),
-    W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "std" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "std"; S.std.sel = null; render(); }}, "📏 Standartlar"),
-    W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "cm" ? ";background:var(--coral);color:#fff" : ""), onclick: () => { S.zv = "cm"; render(); }}, "💬 Izoh tekshiruvi"),
-    // Viloyat nakladnoylari: Hujjat bo'limidan shu yerga ko'chirildi (u yerda endi Makro)
-    W ? null : el("button", {class: "more", style: "margin:8px 0 0;width:100%" + (S.zv === "vl" ? ";background:var(--coral);color:#fff" : ""),
-      onclick: () => { S.zv = "vl"; S.vl.open = true; applyOrgRule(); if (S.vl.list === null) vlLoad(); render(); window.scrollTo(0, 0); }}, "🚚 Viloyat nakladnoylari"));
-  if (S.zv === "vl" && !S.vl.open) S.zv = "ship";                  // Viloyat'dan «Orqaga» — yangi zakazlarga
+    null);   // Standartlar, Izoh tekshiruvi va Viloyat nakladnoylari — Bosh sahifada (ish tartibi bo'yicha)
+
+  if (S.zv === "vl" && !S.vl.open) {                                // Viloyat'dan «Orqaga» — yangi zakazlarga (Bosh'dan ochilgan bo'lsa — Bosh'ga)
+    S.zv = "ship";
+    if (S.fromHome) { S.fromHome = false; S.tab = "home"; setTimeout(() => { render(); window.scrollTo(0, 0); }, 0); }
+  }
   if (S.zv === "vl") return [top, ...[].concat(vilView())];
   if (S.zv === "std") return [top, ...[].concat(stdView())];
   if (S.zv === "cm") return [top, ...[].concat(cmView())];

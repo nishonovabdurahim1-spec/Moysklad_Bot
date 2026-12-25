@@ -4,18 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#F6F3FF">
+<meta name="theme-color" content="#141312">
 <title>MoySklad</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="stylesheet" href="/static/app.css?v=__V__">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=Inter:wght@400;500;600;700&display=swap">
 <script>
 /* ===== 🎨 Mavzular: «Rang» tugmasi bilan almashtiriladi, tanlangani eslab qolinadi =====
    kalit -> [nomi, qo'shimcha Google Fonts oilasi (bo'sh = umumiy Nunito)]. Ranglar CSS dagi html[data-skin=...] bloklarida. */
 window.SKINS = {
   lavanda: ["Lavanda", ""],
+  premium: ["Premium", ""],
   neon:    ["Neon", ""],
   zumrad:  ["Zumrad", ""],
   okean:   ["Okean", ""],
@@ -44,8 +45,12 @@ window.setSkin = function (key) {
     if (!localStorage.getItem("neon_v1")) {
       localStorage.setItem("skin", "neon"); localStorage.setItem("theme", "dark"); localStorage.setItem("neon_v1", "1");
     }
+    /* 2026-12-25 premium dizayn: hamma bir marta ko'mir rangli «Premium» ko'rinishga o'tadi (Kun/Tun tugmasi qoladi) */
+    if (!localStorage.getItem("premium_v1")) {
+      localStorage.setItem("skin", "premium"); localStorage.setItem("theme", "dark"); localStorage.setItem("premium_v1", "1");
+    }
     last = localStorage.getItem("skin");
-  } catch (e) { last = "neon"; /* xotira yopiq — yangi ko'rinish */ }
+  } catch (e) { last = "premium"; /* xotira yopiq — yangi ko'rinish */ }
   window.setSkin(last);   /* oxirgi tanlangan mavzu qoladi; birinchi marta — Neon */
 })();
 </script>
@@ -66,7 +71,7 @@ window.setSkin = function (key) {
     <div class="in-bar"><i id="introbar"></i></div>
     <div class="in-msg" id="intromsg">Yuklanmoqda…</div>
   </div>
-  <div class="in-ver">v78</div>
+  <div class="in-ver">v79</div>
   <button class="in-skip" id="introskip" type="button">O'tkazib yuborish ›</button>
 </div>
 <div id="app"><div class="center"><div class="spin"></div>Yuklanmoqda...</div></div>

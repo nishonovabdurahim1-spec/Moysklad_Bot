@@ -14,7 +14,7 @@ const Intro = (() => {
   if (fast) root.classList.add("fast");
   const MIN_MS = fast ? 1300 : 3000;        // animatsiya to'liq ko'rinib o'tishi uchun eng kam vaqt
   const word = root.querySelector(".in-word");
-  "MoySklad".split("").forEach((ch, i) => { const sp = document.createElement("span"); sp.textContent = ch; sp.style.animationDelay = (fast ? .3 + i * .04 : 1.45 + i * 0.07) + "s"; word.appendChild(sp); });
+  "CONO".split("").forEach((ch, i) => { const sp = document.createElement("span"); sp.textContent = ch; sp.style.animationDelay = (fast ? .3 + i * .04 : 1.45 + i * 0.07) + "s"; word.appendChild(sp); });
   word.appendChild(document.createElement("i"));
   const bar = document.getElementById("introbar"), msg = document.getElementById("intromsg"), skipBtn = document.getElementById("introskip");
   const state = {skipped: false, done: false}, t0 = performance.now();
