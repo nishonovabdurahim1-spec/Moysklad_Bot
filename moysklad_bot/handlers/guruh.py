@@ -737,7 +737,9 @@ def ms_lines() -> list[str]:
     try:
         from webapp import ship_api as _sa
         wh = _sa.webhook_stats(10)
-        out.append(f"🔔 MoySklad webhook (10 daqiqa): {wh['events']} ta o'zgarish, {wh['orders']} xil zakaz")
+        who = ", ".join(f"{esc(u)} {n}" for u, n in wh["who"])
+        out.append(f"🔔 MoySklad webhook (10 daqiqa): {wh['events']} ta o'zgarish, {wh['orders']} xil zakaz"
+                   + (f", navbatda {wh['pending']}" if wh["pending"] else "") + (f" — kim: {who}" if who else ""))
     except Exception:
         pass
     l4 = st.get("last_429") or {}

@@ -154,6 +154,9 @@ def test_webhook_disabled_without_secret(monkeypatch):
     assert call("POST", "/ms-webhook?secret=", json={"events": []})[0] == 403
 
 
+OID2 = "b0000002-0000-0000-0000-000000000000"
+
+
 def test_webhook_checks_each_order(monkeypatch):
     monkeypatch.setattr(config, "WEBHOOK_SECRET", "s3cret")
     checked = []
@@ -162,8 +165,19 @@ def test_webhook_checks_each_order(monkeypatch):
         checked.append(order_id)
 
     monkeypatch.setattr(ship_api, "handle_order", handle)
+    monkeypatch.setattr(ship_api, "BATCH_EVERY", 0.01)
+    brief = {OID: {"collected": True, "has_demand": False}, OID2: {"collected": False, "has_demand": False}}
+    asked = []
+
+    async def fake_brief(ids):
+        asked.append(list(ids))
+        return {i: brief[i] for i in ids if i in brief}
+    monkeypatch.setattr(ship_api.autoship, "orders_state_brief", fake_brief)
+    monkeypatch.setattr(ship_api.database, "ship_forget", lambda oid: None)
     payload = {"events": [
-        {"meta": {"type": "customerorder", "href": "https://x/entity/customerorder/" + OID}, "action": "UPDATE"},
+        {"meta": {"type": "customerorder", "href": "https://x/entity/customerorder/" + OID}, "action": "UPDATE", "uid": "a@b"},
+        {"meta": {"type": "customerorder", "href": "https://x/entity/customerorder/" + OID}, "action": "UPDATE", "uid": "a@b"},
+        {"meta": {"type": "customerorder", "href": "https://x/entity/customerorder/" + OID2}, "action": "UPDATE", "uid": "app"},
         {"meta": {"type": "demand", "href": "https://x/entity/demand/ddd"}, "action": "UPDATE"},
     ]}
 
@@ -171,7 +185,9 @@ def test_webhook_checks_each_order(monkeypatch):
         app = wapi.create_app(bot_token=TOKEN, admin_ids={1})
         async with TestClient(TestServer(app)) as c:
             resp = await c.post("/ms-webhook?secret=s3cret", json=payload)
-            await asyncio.sleep(0.05)               # fon vazifasi bajarilishi uchun
+            await asyncio.sleep(0.2)                # navbat (batch) ishlashi uchun
             return resp.status
 
-    assert run(go()) == 200 and checked == [OID]
+    assert run(go()) == 200 and checked == [OID]      # faqat «Собран» zakaz to'liq tekshiriladi
+    assert len(asked) == 1 and sorted(asked[0]) == sorted([OID, OID2])   # bitta so'rov bilan
+    assert dict(ship_api.webhook_stats(10)["who"])["a@b"] >= 2

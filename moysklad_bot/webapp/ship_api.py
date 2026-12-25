@@ -775,15 +775,72 @@ async def ms_webhook(request: web.Request) -> web.Response:
         task = asyncio.create_task(handle_new_order(request.app.get(BOT), order_id))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
+    now = time.time()
+    for uid in autoship.extract_event_uids(payload):
+        _wh_uid.append((now, uid))
+    created = set(autoship.extract_created_order_ids(payload))
     for order_id in autoship.extract_order_ids(payload):
-        _wh_log.append((time.time(), order_id))
-        if order_id in _inflight:                 # shu zakaz hozir tekshirilyapti — tugagach bir marta yana
-            _again.add(order_id)
-            continue
-        task = asyncio.create_task(_handle_coalesced(request.app.get(BOT), order_id))
-        _tasks.add(task)
-        task.add_done_callback(_tasks.discard)
+        _wh_log.append((now, order_id))
+        if order_id in created:
+            continue                              # yangi zakaz: yuqorida e'lon qilinadi, «Собран» emas
+        _pending.setdefault(order_id, now)        # o'qish emas: navbatga — har 3 s da bitta so'rov bilan tekshiriladi
+    _ensure_batcher(request.app.get(BOT))
     return web.Response(text="ok")
+
+
+_pending: dict[str, float] = {}                 # webhook kelgan, hali holati tekshirilmagan zakazlar
+_wh_uid: collections.deque = collections.deque(maxlen=5000)   # (vaqt, kim o'zgartirdi)
+_batcher: dict = {}
+BATCH_EVERY = 3.0                               # soniya
+BATCH_SIZE = 50
+
+
+def _ensure_batcher(bot) -> None:
+    t = _batcher.get("task")
+    if t is None or t.done():
+        _batcher["task"] = asyncio.create_task(_batch_loop(bot))
+
+
+async def _batch_loop(bot) -> None:
+    """Webhook'lar oqimi: har BATCH_EVERY soniyada navbatdagi zakazlar holati BITTA so'rov bilan o'qiladi.
+    Faqat «Собран» bo'lib otgruzkasi yo'qlari to'liq tekshiruvga (handle_order) o'tadi. 429 bo'lsa — kutib, keyin."""
+    backoff = 0.0
+    idle = 0
+    while True:
+        await asyncio.sleep(BATCH_EVERY + backoff)
+        if not _pending:
+            idle += 1
+            if idle > 100:                         # 5 daqiqa jim — keyingi webhook yana ishga tushiradi
+                return
+            continue
+        idle = 0
+        ids = sorted(_pending, key=_pending.get)[:BATCH_SIZE]
+        try:
+            brief = await autoship.orders_state_brief(ids)
+        except api.MoySkladRateLimit:
+            backoff = min(120.0, (backoff or 5.0) * 2)
+            logger.warning("Webhook navbati: MoySklad 429, %d ta zakaz %.0f s keyin tekshiriladi", len(_pending), backoff)
+            continue
+        except Exception as e:                     # ommaviy so'rov ishlamasa — eski usul: har zakaz alohida
+            logger.warning("Webhook navbatini bitta so'rov bilan tekshirib bo'lmadi (%s) — alohida tekshiriladi", e)
+            brief = {oid: {"collected": True, "has_demand": False} for oid in ids}
+        backoff = 0.0
+        for oid in ids:
+            _pending.pop(oid, None)
+            b = brief.get(oid)
+            if not b:
+                continue                           # o'chirilgan zakaz
+            if not b["collected"]:
+                database.ship_forget(oid)          # «Собран» dan chiqdi — keyingi safar yana so'raladi
+                continue
+            if b["has_demand"]:
+                continue
+            if oid in _inflight:
+                _again.add(oid)
+                continue
+            task = asyncio.create_task(_handle_coalesced(bot, oid))
+            _tasks.add(task)
+            task.add_done_callback(_tasks.discard)
 
 
 _wh_log: collections.deque = collections.deque(maxlen=5000)   # (vaqt, zakaz) — webhook'dan kelgan o'zgarishlar
@@ -807,7 +864,12 @@ async def _handle_coalesced(bot, order_id: str) -> None:
 def webhook_stats(minutes: float = 10) -> dict:
     since = time.time() - minutes * 60
     rows = [oid for t, oid in _wh_log if t >= since]
-    return {"events": len(rows), "orders": len(set(rows))}
+    by: dict[str, int] = {}
+    for t, uid in _wh_uid:
+        if t >= since:
+            by[uid] = by.get(uid, 0) + 1
+    return {"events": len(rows), "orders": len(set(rows)), "pending": len(_pending),
+            "who": sorted(by.items(), key=lambda x: -x[1])[:3]}
 
 
 # ----------------------------------------------------------------------

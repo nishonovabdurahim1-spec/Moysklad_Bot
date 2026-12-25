@@ -190,3 +190,29 @@ def test_retry_cmd_with_ids_runs_at_once(monkeypatch):
     cmd.args = "a" * 36
     asyncio.run(ship_cb.cmd_ship_retry(msg, cmd))
     assert got.await_args.args[1] == ["a" * 36]
+
+
+def test_batch_keeps_orders_on_429(monkeypatch):
+    monkeypatch.setattr(ship_api, "BATCH_EVERY", 0)
+    calls = []
+
+    async def brief(ids):
+        calls.append(ids)
+        if len(calls) == 1:
+            raise api.MoySkladRateLimit("429")
+        return {i: {"collected": False, "has_demand": False} for i in ids}
+    monkeypatch.setattr(autoship, "orders_state_brief", brief)
+    monkeypatch.setattr(ship_api.database, "ship_forget", lambda oid: None)
+    slept = []
+
+    async def fake_sleep(t):
+        slept.append(t)
+        if len(slept) > 4:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(ship_api.asyncio, "sleep", fake_sleep)
+    ship_api._pending.clear()
+    ship_api._pending["q1"] = 1.0
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(ship_api._batch_loop("BOT"))
+    assert len(calls) >= 2 and slept[1] >= 5          # 429 dan keyin kutdi va qayta urindi
+    assert "q1" not in ship_api._pending

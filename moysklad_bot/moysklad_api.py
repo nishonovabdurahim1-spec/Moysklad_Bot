@@ -106,8 +106,8 @@ async def close_session() -> None:
 _RETRY_STATUSES = {429, 502, 503, 504}
 _RETRY_DELAYS = (0.5, 1.5, 3.0)      # soniya; har bir qayta urinishdan oldin kutish
 # 429 (so'rovlar limiti): so'rov MoySklad tomonidan umuman bajarilmaydi, shuning uchun POST/PUT ni ham xavfsiz takrorlash mumkin.
-_RATE_LIMIT_DELAYS = (1.0, 2.0, 3.0, 5.0, 8.0, 10.0)
-_MAX_PARALLEL = 4                     # MoySklad bir vaqtda 5 tadan ortiq so'rovga ruxsat bermaydi (45 ta / 3 soniya)
+_RATE_LIMIT_DELAYS = (2.0, 5.0, 10.0)
+_MAX_PARALLEL = 3                     # MoySklad bir vaqtda 5 tadan ortiq so'rovga ruxsat bermaydi (45 ta / 3 soniya)
 _sems: dict[int, asyncio.Semaphore] = {}
 
 
@@ -122,7 +122,7 @@ def _sem() -> asyncio.Semaphore:
 
 # Tezlik cheklovi: MoySklad 3 soniyada 45 ta so'rovdan ko'pini 429 bilan qaytaradi. Biz 3 soniyada 36 tadan
 # oshirmaymiz; 429 kelsa hamma so'rovlar birga (bittasi emas) Retry-After tugaguncha kutadi.
-RATE_WINDOW, RATE_MAX = 3.0, 36
+RATE_WINDOW, RATE_MAX = 3.0, 15          # ≤5 so'rov/soniya: MoySklad limiti (45/3 s) butun hisobga umumiy
 _stamps: dict[int, list[float]] = {}
 _pause_until = {"t": 0.0}
 
@@ -195,7 +195,7 @@ def _retry_after(resp) -> float | None:
 
 
 async def _request(method: str, path: str, *, params: dict | None = None,
-                   json_body: dict | None = None) -> dict:
+                   json_body: dict | None = None, retry_429: bool = True) -> dict:
     """MoySklad API'ga umumiy so'rov. Xatoliklarni MoySkladError ga aylantiradi.
     O'qish (GET) so'rovlari vaqtinchalik xatoda (503, 502, 504, 429, tarmoq) bir necha marta qayta uriniladi."""
     url = path if path.startswith("http") else f"{MOYSKLAD_BASE_URL}{path}"
@@ -224,6 +224,11 @@ async def _request(method: str, path: str, *, params: dict | None = None,
             logger.error("MoySklad bilan aloqa xatosi: %s", e)
             raise MoySkladError("MoySklad bilan aloqa o'rnatib bo'lmadi, keyinroq urinib ko'ring.") from e
 
+        if status == 429 and not retry_429:
+            if wait_429:
+                loop_t = asyncio.get_running_loop().time()
+                _pause_until["t"] = max(_pause_until["t"], loop_t + wait_429)
+            break
         if status == 429 and rl_attempt < len(_RATE_LIMIT_DELAYS):
             delay = max(wait_429 or 0.0, _RATE_LIMIT_DELAYS[rl_attempt])
             if _RATE_LIMIT_DELAYS[rl_attempt] == 0:             # testlar uchun: kutmasdan

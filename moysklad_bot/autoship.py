@@ -92,6 +92,29 @@ def extract_order_ids(payload: dict) -> list[str]:
     return ids
 
 
+def extract_event_uids(payload: dict) -> list[str]:
+    """Webhook'dagi har bir zakaz o'zgarishini kim qilgani (MoySklad foydalanuvchi logini yoki ilova)."""
+    out = []
+    for ev in (payload or {}).get("events", []) or []:
+        if (ev.get("meta") or {}).get("type") == "customerorder" and ev.get("action") == "UPDATE":
+            out.append(str(ev.get("uid") or "?"))
+    return out
+
+
+async def orders_state_brief(ids: list[str]) -> dict[str, dict]:
+    """Bir nechta zakazning holatini BITTA so'rov bilan o'qiydi: {id: {"collected": bool, "has_demand": bool}}.
+    429 da qayta urinmaydi (chaqiruvchi navbatga qaytaradi)."""
+    trig = await _order_state_href(config.SHIP_TRIGGER_STATE)
+    flt = ";".join(f"id={i}" for i in ids)
+    data = await api._request("GET", "/entity/customerorder", params={"filter": flt, "limit": 100}, retry_429=False)
+    out = {}
+    for o in data.get("rows", []):
+        oid = o.get("id") or _id_from_href(o["meta"]["href"])
+        href = ((o.get("state") or {}).get("meta") or {}).get("href", "")
+        out[oid] = {"collected": href.split("?")[0] == trig.split("?")[0], "has_demand": bool(o.get("demands"))}
+    return out
+
+
 def extract_created_order_ids(payload: dict) -> list[str]:
     """Webhook xabaridan faqat YANGI yaratilgan (CREATE) buyurtmalar ID larini ajratadi."""
     ids: list[str] = []
