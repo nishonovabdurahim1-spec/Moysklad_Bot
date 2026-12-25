@@ -227,6 +227,9 @@ BACKUP_AT = os.getenv("BACKUP_AT", "03:00").strip()
 
 # Qarzdorlikni yopish (/qarz): 1 = to'lov hujjatlari haqiqatan yaratiladi, 0 = faqat ko'rsatadi (sinov)
 DEBT_LIVE = os.getenv("DEBT_LIVE", "1").strip().lower() in ("1", "true", "yes")
+# «Точка» qarz bosqichlari (/tochka_hisobot ...): har kuni shu vaqtda faqat o'qiladigan xulosa adminlarga (ish bo'lsa).
+# Bo'sh = o'chiq. Chatda /tochka_kunlik on|off bilan ham o'chirib-yoqiladi.
+TOCHKA_CLOSE_REPORT_AT = os.getenv("TOCHKA_CLOSE_REPORT_AT", "09:15").strip()
 
 # Muddati o'tgan qarzdorlar haqida eslatma: «mon 09:00» (hafta kuni va Toshkent vaqti), bo'sh = o'chiq. Muddat: nakladnoy necha kundan oshsa «o'tgan» hisoblanadi
 DEBT_REMIND = os.getenv("DEBT_REMIND", "mon 09:00").strip().lower()

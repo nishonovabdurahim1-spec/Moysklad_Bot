@@ -348,6 +348,15 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute("""CREATE TABLE IF NOT EXISTS tochka_pko (       -- «Точка» bosqichlari yaratgan ПКОlar (izoh o'rniga belgi)
+            id TEXT PRIMARY KEY, name TEXT, step TEXT, demand_id TEXT, demand_name TEXT, agent TEXT, sum INTEGER,
+            run_id TEXT, user_id INTEGER, created_at INTEGER, deleted_at INTEGER)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS tochka_actions (   -- «Точка» bosqichlarining har bir amali (log)
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, run_id TEXT, user_id INTEGER, step TEXT,
+            action TEXT, doc_type TEXT, doc_id TEXT, doc_name TEXT, agent TEXT, sum INTEGER, note TEXT)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS tochka_backup (    -- o'chirish/o'zgartirishdan oldingi to'liq nusxa (JSON)
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER, run_id TEXT, step TEXT, doc_type TEXT,
+            doc_id TEXT, doc_name TEXT, json TEXT)""")
         # Tarix uchun qo'shimcha ustunlar (eski bazalarga ham qo'shiladi)
         have = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         for name, sql_type in _DOC_EXTRA_COLUMNS.items():

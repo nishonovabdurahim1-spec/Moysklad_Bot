@@ -29,6 +29,7 @@ import makro_orders
 import salesdoc_daily
 import salesdoc_sync
 import stock_alert
+import tochka_close
 import tochka_watch
 import user_reader
 import config
@@ -103,6 +104,7 @@ async def main():
     tochka_task = None
     makro_task = None
     summary_task = None
+    tclose_task = None
     try:
         await setup_menu_button(bot)
         await bot_commands.install(bot)                                # «/» menyusidagi buyruqlar (adminlarga to'liq)
@@ -125,6 +127,7 @@ async def main():
         tochka_task = asyncio.create_task(tochka_watch.run(bot))       # 07:00 zakaz bermagan tochkalar + yordamchilarga qoldiq
         makro_task = asyncio.create_task(makro_orders.seed_on_start())  # Makro: ma'lum filial va artikullarni bir marta o'rganadi
         summary_task = asyncio.create_task(daily_summary.daily_loop(bot))  # kechki xulosa: guruh zakazlari + Snabjeniya
+        tclose_task = asyncio.create_task(tochka_close.daily_loop(bot))   # ertalab «Точка» qarz xulosasi (faqat o'qiydi)
         await dp.start_polling(bot)
     finally:
         if balance_task:
@@ -147,6 +150,8 @@ async def main():
             makro_task.cancel()
         if summary_task:
             summary_task.cancel()
+        if tclose_task:
+            tclose_task.cancel()
         await runner.cleanup()
         await close_session()
 

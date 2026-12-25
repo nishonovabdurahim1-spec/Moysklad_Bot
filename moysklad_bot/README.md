@@ -388,6 +388,20 @@ Mijoz → mijoz sahifasi → **«💰 To'lov (qarzni yopish)»**: jami qarz va e
 tanlanadi (eng eski nakladnoydan boshlab yopiladi), naqd (Приходный ордер) yoki bank (Входящий платёж). Faqat adminlar. `DEBT_LIVE=0` — sinov: hujjat yaratilmaydi.
 Viloyat qoidalari (tashkilot, ombor, to'lov turi, holat) endi bitta joyda — `viloyat.py` (Mini App ham, chat ham shundan foydalanadi).
 
+## 🏪 «Точка» qarzini bosqichma-bosqich yopish (`/tochka_hisobot`)
+
+Faqat adminlar. Faqat «Точка» statusidagi otgruzkalar; «Не оплачено», «Оплачено» va boshqalarga tegilmaydi; har otgruzka alohida ПКО bilan.
+Tartib: `/tochka_hisobot` → `/tochka_bolish` → `/tochka_ortiqcha` → `/tochka_taqsimlash` → `/tochka_yopish`.
+
+- `/tochka_hisobot [2026-01-01]` — hech narsa o'zgartirmaydi: xulosa + CSV fayllar, har bosqich tugmasi bilan.
+- Har yozuvchi bosqich avval rejani (soni, summasi, CSV) ko'rsatadi, «✅ Bajarish» bosilmaguncha ishlamaydi; o'chirish bor joyda ikkinchi tasdiq.
+  Bosilganda MoySklad qayta o'qiladi: reja o'zgargan bo'lsa hech narsa qilinmaydi, yangi reja ko'rsatiladi.
+- `/tochka_yopish hammasi` — tochkaning haqiqiy qarziga qaramay hammasi. `/tochka_qaytarish` — faqat «yopish» yaratgan ПКОlarni o'chiradi.
+- Yaratilgan ПКОlarga izoh yozilmaydi: qaysi ПКОni bot yaratgani `tochka_pko` jadvalida (eski skriptnikilar `#tochka-yopish` / `#tochka-bolish` izohidan taniladi).
+- O'chirilgan/o'zgartirilgan har hujjatning nusxasi `tochka_backup`, amallar `tochka_actions` jadvalida: `/tochka_tarix` fayl qilib yuboradi.
+- Yozuvchi so'rov xato bersa takrorlanmaydi: MoySklad qayta o'qilib, natija tekshiriladi.
+- Har kuni `TOCHKA_CLOSE_REPORT_AT` (09:15) da faqat xulosa keladi (ish bo'lsa); `/tochka_kunlik on|off`. `DEBT_LIVE=0` — sinov rejimi.
+
 ## 📅 Ostatka sanasi
 
 Ostatka ro'yxatini yuborgach reja xabarida «📅 Hujjat sanasi» ko'rinadi. Standart — hozirgi vaqt. Kechagi ro'yxat bo'lsa
