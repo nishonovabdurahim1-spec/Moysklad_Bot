@@ -168,13 +168,12 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         r = await chain_orders.import_order(self.order)
         self.assertEqual((r.status, r.demand, r.ms_order), (chain_orders.SHIPPED, "18813", ""))
         self.assertEqual(r.total, 48000)
-        demand = next(b for b in self.fake.posts if b.get("positions") and b.get("description", "").startswith("Excel zakaz"))
+        demand = next(b for b in self.fake.posts if b.get("positions") and b.get("applicable"))
         self.assertNotIn("customerOrder", demand)
         self.assertTrue(demand["applicable"])
         self.assertEqual([p["price"] for p in demand["positions"]], [400000] * 4)          # tiyinda, MoySklad narxidan
         self.assertEqual([p["quantity"] for p in demand["positions"]], [3, 3, 3, 3])
-        self.assertIn("000000413188", demand["description"])
-        self.assertIn("2026-12-14", demand["description"])
+        self.assertNotIn("description", demand)                                             # Теген otgruzkasiga izoh yozilmaydi
         self.assertFalse(self.fake.puts)                                                    # zakaz holati o'zgartirilmadi (zakaz yo'q)
         self.assertIn("Otgruzka №18813", chain_orders.format_result(r))
 

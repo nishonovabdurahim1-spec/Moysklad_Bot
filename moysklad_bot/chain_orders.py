@@ -584,11 +584,11 @@ async def _create_order(order: ChainOrder, cp: dict, priced: list[dict], res: Re
 
 
 def _description(order: ChainOrder, short: bool = False) -> str:
-    """short=True — otgruzka izohi: Makro uchun faqat «Номер поставки» (foydalanuvchi so'radi). Zakaz izohi uzun qoladi
-    («Excel zakaz №» — autoship.is_excel_order shu bo'yicha taniydi)."""
+    """short=True — otgruzka izohi: FAQAT Makro uchun «Номер поставки»; Теген va boshqa Excel otgruzkalariga izoh yozilmaydi
+    (foydalanuvchi so'radi, 2026-12-25). Zakaz izohi uzun qoladi («Excel zakaz №» — autoship.is_excel_order shu bo'yicha taniydi)."""
     import makro_orders
-    if short and makro_orders.is_makro(order) and makro_orders.delivery_no(order):
-        return makro_orders.delivery_no(order)
+    if short:
+        return makro_orders.delivery_no(order) if makro_orders.is_makro(order) else ""
     if makro_orders.is_makro(order):
         desc = f"Excel zakaz №{order.order_no} (Makro {order.store})"     # «Excel zakaz №» — autoship.is_excel_order uchun
         if order.order_date:
@@ -623,8 +623,9 @@ async def _create_demand(order: ChainOrder, cp: dict, priced: list[dict], res: R
         "positions": api._build_positions([{k: p[k] for k in ("product_id", "quantity", "price")} for p in priced]),
         "applicable": True,
         "state": {"meta": state_meta},
-        "description": _description(order, short=True),
     }
+    if desc := _description(order, short=True):              # faqat Makro: «Номер поставки»; Теген — izohsiz
+        body["description"] = desc
     if payment:
         body["attributes"] = [payment]
     moment = autoship.business_moment((datetime.utcnow() + timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S"))
