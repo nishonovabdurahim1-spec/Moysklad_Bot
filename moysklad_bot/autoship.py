@@ -965,6 +965,14 @@ async def shipment_summary(order_id: str, limit: int = 25) -> tuple[str, str] | 
 _last_deliver = 0.0
 
 
+async def collected_without_demand(limit: int = 100) -> list[str]:
+    """«Собран» holatida turgan, lekin hali otgruzkasi yo'q zakazlar (eng yangisi birinchi) — /otgruzka_qayta uchun."""
+    src = await _order_state_href(config.SHIP_TRIGGER_STATE)
+    data = await api._request("GET", "/entity/customerorder",
+                              params={"filter": f"state={src}", "limit": limit, "order": "moment,desc"})
+    return [o.get("id") or _id_from_href(o["meta"]["href"]) for o in data.get("rows", []) if not o.get("demands")]
+
+
 async def deliver_due(now: float | None = None, force: bool = False) -> int:
     """Kuniga DELIVER_HOUR (Toshkent, 18:00) dan keyin: otgruzka qilingan, lekin hali «Собран» turgan zakazlarni «Доставлен» ga o'tkazadi.
     «Собран» holati kun davomida boshqa jarayonlar uchun kerak, shuning uchun darrov o'zgartirilmaydi.

@@ -239,10 +239,18 @@ async def cmd_ship_retry(message: Message, command: CommandObject | None = None)
     from webapp import ship_api
     ids = [x for x in ((command.args if command else "") or "").replace(",", " ").split() if len(x) >= 30]
     rows = ship_api.retry_list()
-    if not ids and not rows:
-        await message.answer("✅ Tayyorlanmay qolgan otgruzka yo'q.")
-        return
     todo = ids or [r["order_id"] for r in rows]
+    if not ids:                       # + MoySklad'da «Собран» turgan, otgruzkasi yo'q zakazlar (eski xatolar ham)
+        try:
+            for oid in await autoship.collected_without_demand():
+                if oid not in todo:
+                    todo.append(oid)
+        except Exception as e:
+            await message.answer(f"⚠️ «Собран» zakazlarni o'qib bo'lmadi: {html.escape(str(e))}\n"
+                                 "Faqat navbatdagilar tekshiriladi.")
+    if not todo:
+        await message.answer("✅ Tayyorlanmay qolgan otgruzka yo'q: «Собран» da otgruzkasiz zakaz ham yo'q.")
+        return
     await message.answer(f"🔁 {len(todo)} ta zakaz qayta tekshirilmoqda… Natija alohida xabar bo'lib keladi.")
     await ship_api.retry_orders(message.bot, todo)
     left = [r for r in ship_api.retry_list() if r["order_id"] in todo]

@@ -734,6 +734,19 @@ def ms_lines() -> list[str]:
     top = ", ".join(f"{esc(k)} {n}" for k, n in st["top"])
     warn = f", ❗ 429: {st['r429']} ta" if st["r429"] else ""
     out.append(f"🏬 MoySklad (10 daqiqa): {st['total']} ta so'rov{warn}" + (f" — {top}" if top else ""))
+    try:
+        from webapp import ship_api as _sa
+        wh = _sa.webhook_stats(10)
+        out.append(f"🔔 MoySklad webhook (10 daqiqa): {wh['events']} ta o'zgarish, {wh['orders']} xil zakaz")
+    except Exception:
+        pass
+    l4 = st.get("last_429") or {}
+    if l4:
+        import time as _t
+        ago = int((_t.time() - l4["t"]) // 60)
+        why = f"kod {l4['code']}" if l4.get("code") else "kod yo'q"
+        out.append(f"    Oxirgi 429: {ago} daq oldin, {esc(l4.get('path', ''))}, {why}"
+                   + (f" — {esc(l4['msg'])}" if l4.get("msg") else ""))
     if st["r429"] and st["total"] < 300:
         out.append("    429 bo'lsa-yu so'rov kam bo'lsa: shu MoySklad hisobini boshqa dastur ham ishlatyapti "
                    "(limit butun hisobga umumiy).")

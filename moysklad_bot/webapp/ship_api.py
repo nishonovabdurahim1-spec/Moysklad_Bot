@@ -16,6 +16,7 @@ webapp/ship_api.py — avto-otgruzka uchun Mini App API va MoySklad webhook qabu
 /api/* so'rovlari api.py dagi auth_middleware bilan himoyalangan (faqat ADMIN_IDS).
 """
 import asyncio
+import collections
 import contextlib
 import hmac
 import html
@@ -499,11 +500,18 @@ _rate_retry: dict[str, int] = {}              # zakaz -> nechanchi qayta urinish
 RETRY_PREFIX = "ship_retry:"                  # bazada: qayta urinish kutayotgan / tayyorlanmagan zakazlar
 
 
-def _mark(order_id: str, status: str, attempt: int = 0, error: str = "") -> None:
+def _mark(order_id: str, status: str, attempt: int = 0, error: str = "", keep_t: bool = False) -> None:
+    """keep_t=True: navbatga birinchi tushgan vaqt saqlanadi (24 soatdan keyin voz kechish uchun)."""
     import json as _json
+    first = int(time.time())
+    if keep_t:
+        old = next((r for r in retry_list() if r["order_id"] == order_id), None)
+        if old:
+            first = old.get("first", old.get("t", first))
     try:
         database.vil_meta_set(RETRY_PREFIX + order_id, _json.dumps(
-            {"status": status, "attempt": attempt, "error": error[:200], "t": int(time.time())}, ensure_ascii=False))
+            {"status": status, "attempt": attempt, "error": error[:200], "t": int(time.time()), "first": first},
+            ensure_ascii=False))
     except Exception:
         logger.exception("Otgruzka navbatini saqlab bo'lmadi")
 
@@ -541,7 +549,8 @@ async def handle_order(bot, order_id: str, attempt: int = 0) -> None:
                 _mark(order_id, "kutmoqda", attempt + 1, str(e))
                 _schedule_retry(bot, order_id, attempt + 1, delay)
                 return
-            await _fail(bot, order_id, f"{e} {len(RATE_RETRY_DELAYS)} marta qayta urinildi.")
+            _rate_retry.pop(order_id, None)        # tezkor urinishlar tugadi: navbatda qoladi, har 15 daqiqada qayta
+            _mark(order_id, "kutmoqda", attempt + 1, str(e), keep_t=True)
             return
         except Exception as e:
             logger.exception("Buyurtma %s ni tekshirishda xato", order_id)
@@ -590,9 +599,22 @@ async def retry_orders(bot, ids: list[str] | None = None) -> list[str]:
     return ids
 
 
+GIVE_UP_SEC = 24 * 3600
+
+
 async def resume_pending(bot, delay: float = 60) -> None:
-    """Bot qayta ishga tushganda: navbatda qolgan zakazlar bir daqiqadan keyin qayta tekshiriladi."""
+    """Navbatdagi (429 tufayli kutayotgan) zakazlar qayta tekshiriladi: bot yonganda va keyin har 15 daqiqada.
+    24 soatdan beri o'tmaganlari «tayyorlanmadi» bo'ladi va adminga BITTA umumiy xabar boradi."""
     await asyncio.sleep(delay)
+    now = time.time()
+    old_ones = [r for r in retry_list() if r.get("status") == "kutmoqda"
+                and now - r.get("first", r.get("t", now)) > GIVE_UP_SEC]
+    for r in old_ones:
+        _mark(r["order_id"], "tayyorlanmadi", 0, r.get("error", ""))
+    if old_ones and bot is not None:
+        ids = "\n".join(f"<code>{html.escape(r['order_id'])}</code>" for r in old_ones[:20])
+        await _notify(bot, f"⚠️ {len(old_ones)} ta zakaz bo'yicha otgruzka 24 soat ichida tayyorlanmadi "
+                           f"(MoySklad band edi):\n{ids}\n\nQayta urinish: /otgruzka_qayta")
     pend = [r["order_id"] for r in retry_list() if r.get("status") == "kutmoqda"]
     if pend:
         logger.info("Otgruzka navbati: %d ta zakaz qayta tekshiriladi", len(pend))
@@ -710,7 +732,7 @@ async def _poll_loop(bot) -> None:
     rounds = 0
     while True:
         rounds += 1
-        if rounds == 4:                            # ~1 daqiqadan keyin: 429 tufayli navbatda qolgan otgruzkalar
+        if rounds % 45 == 4:                       # ~1 daqiqadan keyin, so'ng har 15 daqiqada: 429 navbatidagi otgruzkalar
             try:
                 await resume_pending(bot, delay=0)
             except Exception as e:
@@ -754,10 +776,38 @@ async def ms_webhook(request: web.Request) -> web.Response:
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
     for order_id in autoship.extract_order_ids(payload):
-        task = asyncio.create_task(handle_order(request.app.get(BOT), order_id))
+        _wh_log.append((time.time(), order_id))
+        if order_id in _inflight:                 # shu zakaz hozir tekshirilyapti — tugagach bir marta yana
+            _again.add(order_id)
+            continue
+        task = asyncio.create_task(_handle_coalesced(request.app.get(BOT), order_id))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
     return web.Response(text="ok")
+
+
+_wh_log: collections.deque = collections.deque(maxlen=5000)   # (vaqt, zakaz) — webhook'dan kelgan o'zgarishlar
+_inflight: set[str] = set()
+_again: set[str] = set()
+
+
+async def _handle_coalesced(bot, order_id: str) -> None:
+    """Bitta zakaz bo'yicha ketma-ket kelgan webhook'lar bitta tekshiruvga birlashtiriladi (MoySklad limitini tejaydi)."""
+    _inflight.add(order_id)
+    try:
+        while True:
+            _again.discard(order_id)
+            await handle_order(bot, order_id)
+            if order_id not in _again:
+                break
+    finally:
+        _inflight.discard(order_id)
+
+
+def webhook_stats(minutes: float = 10) -> dict:
+    since = time.time() - minutes * 60
+    rows = [oid for t, oid in _wh_log if t >= since]
+    return {"events": len(rows), "orders": len(set(rows))}
 
 
 # ----------------------------------------------------------------------

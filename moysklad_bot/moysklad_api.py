@@ -137,6 +137,22 @@ def _path_key(url: str) -> str:
     return "/" + "/".join(keep[:2] if len(keep) > 1 else keep)
 
 
+last_429: dict = {}       # oxirgi 429: qaysi limit (MoySklad xato kodi), qayerda, qachon — /oqish uchun
+
+
+def _note_429(path: str, text: str, headers) -> None:
+    code, msg = None, ""
+    try:
+        err = (json.loads(text or "{}").get("errors") or [{}])[0]
+        code, msg = err.get("code"), str(err.get("error") or "")
+    except (ValueError, AttributeError, IndexError):
+        pass
+    last_429.clear()
+    last_429.update({"t": time.time(), "path": _path_key(path), "code": code, "msg": msg[:160],
+                     "interval": headers.get("X-Lognex-Retry-TimeInterval"),
+                     "remaining": headers.get("X-RateLimit-Remaining")})
+
+
 def stats(minutes: float = 10) -> dict:
     """So'nggi daqiqalardagi MoySklad so'rovlari: jami, 429 soni, eng ko'p chaqirilgan yo'llar (/oqish uchun)."""
     since = time.time() - minutes * 60
@@ -145,7 +161,8 @@ def stats(minutes: float = 10) -> dict:
     for _, k, _st in rows:
         by[k] = by.get(k, 0) + 1
     top = sorted(by.items(), key=lambda x: -x[1])[:4]
-    return {"total": len(rows), "r429": sum(1 for r in rows if r[2] == 429), "top": top, "minutes": minutes}
+    return {"total": len(rows), "r429": sum(1 for r in rows if r[2] == 429), "top": top, "minutes": minutes,
+            "last_429": dict(last_429)}
 
 
 async def _throttle() -> None:
@@ -196,6 +213,7 @@ async def _request(method: str, path: str, *, params: dict | None = None,
                 _log.append((time.time(), _path_key(url), status))
                 if status == 429:
                     wait_429 = _retry_after(resp)
+                    _note_429(path, text, getattr(resp, "headers", None) or {})
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             if attempt < len(retries):
                 logger.warning("MoySklad aloqa xatosi (%s), qayta urinish %s/%s: %s",

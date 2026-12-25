@@ -31,7 +31,7 @@ def test_429_is_retried_then_succeeds(monkeypatch):
     notify.assert_awaited_once_with("BOT", "PREVIEW", "o1")          # ogohlantirish yo'q, faqat natija
 
 
-def test_429_gives_up_after_retries_with_hint(monkeypatch):
+def test_429_stays_queued_quietly(monkeypatch):
     monkeypatch.setattr(autoship, "check_order", AsyncMock(side_effect=api.MoySkladRateLimit("So'rovlar limiti (429).")))
     notify = AsyncMock()
     monkeypatch.setattr(ship_api, "_notify", notify)
@@ -41,9 +41,46 @@ def test_429_gives_up_after_retries_with_hint(monkeypatch):
         for _ in range(30):
             await asyncio.sleep(0.01)
     asyncio.run(go())
-    assert notify.await_count == 1
-    text = notify.await_args.args[1]
-    assert "3 marta qayta urinildi" in text and "Собран" in text
+    assert notify.await_count == 0                                    # har bir zakazga ogohlantirish yo'q
+    row = [r for r in ship_api.retry_list() if r["order_id"] == "o2"][0]
+    assert row["status"] == "kutmoqda"
+    ship_api._unmark("o2")
+
+
+def test_resume_gives_up_after_a_day_with_one_message(monkeypatch):
+    import time
+    ship_api._mark("old1", "kutmoqda", 6, "429")
+    ship_api._mark("old2", "kutmoqda", 6, "429")
+    for oid in ("old1", "old2"):
+        r = [x for x in ship_api.retry_list() if x["order_id"] == oid][0]
+        import json
+        ship_api.database.vil_meta_set(ship_api.RETRY_PREFIX + oid, json.dumps({**{k: v for k, v in r.items() if k != "order_id"},
+                                                                              "first": time.time() - 25 * 3600}))
+    notify = AsyncMock()
+    monkeypatch.setattr(ship_api, "_notify", notify)
+    monkeypatch.setattr(ship_api, "retry_orders", AsyncMock())
+    asyncio.run(ship_api.resume_pending("BOT", delay=0))
+    assert notify.await_count == 1 and "2 ta zakaz" in notify.await_args.args[1]
+    assert all(r["status"] == "tayyorlanmadi" for r in ship_api.retry_list() if r["order_id"] in ("old1", "old2"))
+    ship_api._unmark("old1"); ship_api._unmark("old2")
+
+
+def test_webhook_updates_of_one_order_are_coalesced(monkeypatch):
+    calls = []
+
+    async def slow(bot, oid, attempt=0):
+        calls.append(oid)
+        await asyncio.sleep(0.05)
+    monkeypatch.setattr(ship_api, "handle_order", slow)
+
+    async def go():
+        t = asyncio.create_task(ship_api._handle_coalesced("BOT", "x1"))
+        await asyncio.sleep(0.01)
+        for _ in range(5):                       # 5 ta webhook ish davomida keldi
+            ship_api._again.add("x1")
+        await t
+    asyncio.run(go())
+    assert calls == ["x1", "x1"]                 # 6 emas, 2 marta
 
 
 def test_other_errors_still_reported_at_once(monkeypatch):
@@ -87,7 +124,7 @@ def test_failed_order_kept_in_list_and_retry_clears_it(monkeypatch):
             await asyncio.sleep(0.01)
     asyncio.run(go())
     row = [r for r in ship_api.retry_list() if r["order_id"] == "o9"]
-    assert row and row[0]["status"] == "tayyorlanmadi"
+    assert row and row[0]["status"] == "kutmoqda"
 
     monkeypatch.setattr(autoship, "check_order", AsyncMock(return_value="PREVIEW"))
     monkeypatch.setattr(ship_api.asyncio, "sleep", AsyncMock())
@@ -105,6 +142,12 @@ def test_resume_picks_only_waiting(monkeypatch):
     ship_api._unmark("w1"); ship_api._unmark("f1")
 
 
+def test_note_429_keeps_code():
+    api._note_429("/entity/customerorder/abc", '{"errors":[{"code":1049,"error":"Превышено ограничение"}]}',
+                  {"X-RateLimit-Remaining": "0"})
+    assert api.last_429["code"] == 1049 and api.last_429["remaining"] == "0"
+
+
 def test_stats_counts_429():
     import time
     api._log.clear()
@@ -113,3 +156,14 @@ def test_stats_counts_429():
     api._log.append((time.time() - 3600, "entity/product", 200))
     st = api.stats(10)
     assert st["total"] == 2 and st["r429"] == 1 and st["top"][0] == ("entity/customerorder", 2)
+
+
+def test_retry_cmd_also_sweeps_collected_orders(monkeypatch):
+    from handlers import ship_cb
+    monkeypatch.setattr(autoship, "collected_without_demand", AsyncMock(return_value=["s" * 36]))
+    got = AsyncMock()
+    monkeypatch.setattr(ship_api, "retry_orders", got)
+    msg = AsyncMock()
+    msg.bot = "BOT"
+    asyncio.run(ship_cb.cmd_ship_retry(msg, None))
+    assert got.await_args.args[1] == ["s" * 36]
