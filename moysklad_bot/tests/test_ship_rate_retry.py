@@ -158,12 +158,35 @@ def test_stats_counts_429():
     assert st["total"] == 2 and st["r429"] == 1 and st["top"][0] == ("entity/customerorder", 2)
 
 
-def test_retry_cmd_also_sweeps_collected_orders(monkeypatch):
+def test_retry_cmd_shows_list_then_runs_on_press(monkeypatch):
     from handlers import ship_cb
-    monkeypatch.setattr(autoship, "collected_without_demand", AsyncMock(return_value=["s" * 36]))
+    order = {"id": "s" * 36, "name": "20600", "agent": "Cafe", "moment": "2026-12-25 10:00", "sum": 150000.0}
+    monkeypatch.setattr(autoship, "collected_without_demand", AsyncMock(return_value=[order]))
     got = AsyncMock()
     monkeypatch.setattr(ship_api, "retry_orders", got)
     msg = AsyncMock()
     msg.bot = "BOT"
+    msg.chat.id = 7
     asyncio.run(ship_cb.cmd_ship_retry(msg, None))
+    assert got.await_count == 0                                  # tugma bosilmaguncha hech narsa qilinmaydi
+    text = msg.answer.await_args.args[0]
+    assert "20600" in text and "Cafe" in text
+
+    cb = AsyncMock()
+    cb.data = "srq:go"
+    cb.message = msg
+    asyncio.run(ship_cb.cb_ship_retry.__wrapped__(cb) if hasattr(ship_cb.cb_ship_retry, "__wrapped__")
+                else ship_cb.cb_ship_retry(cb))
     assert got.await_args.args[1] == ["s" * 36]
+
+
+def test_retry_cmd_with_ids_runs_at_once(monkeypatch):
+    from handlers import ship_cb
+    got = AsyncMock()
+    monkeypatch.setattr(ship_api, "retry_orders", got)
+    msg = AsyncMock()
+    msg.bot = "BOT"
+    cmd = AsyncMock()
+    cmd.args = "a" * 36
+    asyncio.run(ship_cb.cmd_ship_retry(msg, cmd))
+    assert got.await_args.args[1] == ["a" * 36]

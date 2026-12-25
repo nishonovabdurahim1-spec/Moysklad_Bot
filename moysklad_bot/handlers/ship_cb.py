@@ -234,29 +234,69 @@ def _ours(row: dict) -> bool:
 
 @router.message(Command("otgruzka_qayta"), IsAdmin())
 async def cmd_ship_retry(message: Message, command: CommandObject | None = None):
-    """MoySklad band bo'lgani (429) yoki boshqa xato tufayli tayyorlanmagan otgruzkalarni qayta urinish.
-    /otgruzka_qayta — navbatdagi hammasi; /otgruzka_qayta <zakaz id> ... — faqat shular."""
+    """MoySklad band bo'lgani (429) tufayli tayyorlanmagan otgruzkalar.
+    /otgruzka_qayta <id> ... — shu zakazlar darrov qayta tekshiriladi.
+    /otgruzka_qayta — avval RO'YXAT ko'rsatiladi (navbat + so'nggi 2 kunda «Собран» bo'lib otgruzkasi yo'qlar),
+    tugma bosilgandan keyingina tekshiriladi. Otgruzka baribir har bir zakazning o'z tasdiqlash tugmasi bilan yaratiladi."""
     from webapp import ship_api
     ids = [x for x in ((command.args if command else "") or "").replace(",", " ").split() if len(x) >= 30]
-    rows = ship_api.retry_list()
-    todo = ids or [r["order_id"] for r in rows]
-    if not ids:                       # + MoySklad'da «Собран» turgan, otgruzkasi yo'q zakazlar (eski xatolar ham)
-        try:
-            for oid in await autoship.collected_without_demand():
-                if oid not in todo:
-                    todo.append(oid)
-        except Exception as e:
-            await message.answer(f"⚠️ «Собран» zakazlarni o'qib bo'lmadi: {html.escape(str(e))}\n"
-                                 "Faqat navbatdagilar tekshiriladi.")
-    if not todo:
-        await message.answer("✅ Tayyorlanmay qolgan otgruzka yo'q: «Собран» da otgruzkasiz zakaz ham yo'q.")
+    if ids:
+        await _run_retry(message, ids)
         return
+    queue = [r["order_id"] for r in ship_api.retry_list()]
+    found: list[dict] = []
+    try:
+        found = await autoship.collected_without_demand(days=2)
+    except Exception as e:
+        await message.answer(f"⚠️ «Собран» zakazlarni o'qib bo'lmadi: {html.escape(str(e))}")
+    known = {o["id"] for o in found}
+    todo = [o["id"] for o in found] + [q for q in queue if q not in known]
+    if not todo:
+        await message.answer("✅ Tayyorlanmay qolgan otgruzka yo'q (navbat bo'sh, so'nggi 2 kunda «Собран» da "
+                             "otgruzkasiz zakaz ham yo'q).")
+        return
+    _RETRY_PICK[message.chat.id] = todo
+    lines = [f"🔁 Qayta tekshiriladigan zakazlar: {len(todo)} ta\n"]
+    for o in found[:25]:
+        lines.append(f"• №{html.escape(o['name'])} — {html.escape(o['agent'])}, {html.escape(o['moment'])}, "
+                     f"{o['sum']:,.0f} so'm".replace(",", " "))
+    extra = [q for q in queue if q not in known]
+    if extra:
+        lines.append(f"• navbatdan yana {len(extra)} ta (MoySklad o'qib bo'lmagan)")
+    if len(found) > 25:
+        lines.append(f"… va yana {len(found) - 25} ta")
+    lines.append("\nTugmani bossangiz, har biri uchun tasdiqlash xabari keladi. Otgruzka faqat o'sha xabardagi "
+                 "tugma bilan yaratiladi.")
+    kb = InlineKeyboardBuilder()
+    kb.button(text=f"✅ Tekshirish ({len(todo)} ta)", callback_data="srq:go")
+    kb.button(text="❌ Bekor", callback_data="srq:no")
+    kb.adjust(2)
+    await message.answer("\n".join(lines), reply_markup=kb.as_markup())
+
+
+_RETRY_PICK: dict[int, list[str]] = {}
+
+
+@router.callback_query(F.data.startswith("srq:"), IsAdmin())
+async def cb_ship_retry(callback: CallbackQuery):
+    todo = _RETRY_PICK.pop(callback.message.chat.id, None)
+    if callback.data == "srq:no" or not todo:
+        await callback.message.edit_text("Bekor qilindi." if callback.data == "srq:no"
+                                         else "Ro'yxat eskirgan, /otgruzka_qayta ni qayta yuboring.")
+        await callback.answer()
+        return
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.answer("Tekshirilmoqda…")
+    await _run_retry(callback.message, todo)
+
+
+async def _run_retry(message: Message, todo: list[str]) -> None:
+    from webapp import ship_api
     await message.answer(f"🔁 {len(todo)} ta zakaz qayta tekshirilmoqda… Natija alohida xabar bo'lib keladi.")
     await ship_api.retry_orders(message.bot, todo)
     left = [r for r in ship_api.retry_list() if r["order_id"] in todo]
     if left:
-        await message.answer("⏳ Hali tayyorlanmagan: " + ", ".join(f"<code>{html.escape(r['order_id'])}</code>" for r in left)
-                             + "\nMoySklad band bo'lsa bot o'zi yana urinadi.")
+        await message.answer(f"⏳ Hali tekshirib bo'lmadi: {len(left)} ta. MoySklad band — bot o'zi har 15 daqiqada yana urinadi.")
     else:
         await message.answer("✅ Hammasi tekshirildi.")
 
