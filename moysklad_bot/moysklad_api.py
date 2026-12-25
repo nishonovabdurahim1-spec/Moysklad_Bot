@@ -10,7 +10,9 @@ Qo'llab-quvvatlanadigan amallar:
   - Hujjat yaratish: Приёмка (supply), Отгрузка (demand), Списание (loss)
 """
 import asyncio
+import collections
 import json
+import time
 import re
 import logging
 
@@ -30,6 +32,10 @@ class MoySkladError(Exception):
 
 class MoySkladNotFound(MoySkladError):
     """404: so'ralgan obyekt (yoki spravochnik) MoySklad'da yo'q."""
+
+
+class MoySkladRateLimit(MoySkladError):
+    """429: so'rovlar limiti — qayta urinishlardan keyin ham. Biroz kutib yana urinsa bo'ladi."""
 
 
 def _headers() -> dict:
@@ -121,6 +127,27 @@ _stamps: dict[int, list[float]] = {}
 _pause_until = {"t": 0.0}
 
 
+_log: "collections.deque[tuple[float, str, int]]" = collections.deque(maxlen=5000)   # (vaqt, yo'l, holat)
+
+
+def _path_key(url: str) -> str:
+    path = url.split("/api/remap/1.2", 1)[-1].split("?", 1)[0]
+    parts = [p for p in path.split("/") if p]
+    keep = [p for p in parts[:3] if not (len(p) >= 30 and "-" in p)]   # id larsiz: /entity/customerorder
+    return "/" + "/".join(keep[:2] if len(keep) > 1 else keep)
+
+
+def stats(minutes: float = 10) -> dict:
+    """So'nggi daqiqalardagi MoySklad so'rovlari: jami, 429 soni, eng ko'p chaqirilgan yo'llar (/oqish uchun)."""
+    since = time.time() - minutes * 60
+    rows = [r for r in _log if r[0] >= since]
+    by: dict[str, int] = {}
+    for _, k, _st in rows:
+        by[k] = by.get(k, 0) + 1
+    top = sorted(by.items(), key=lambda x: -x[1])[:4]
+    return {"total": len(rows), "r429": sum(1 for r in rows if r[2] == 429), "top": top, "minutes": minutes}
+
+
 async def _throttle() -> None:
     loop = asyncio.get_running_loop()
     st = _stamps.setdefault(id(loop), [])
@@ -166,6 +193,7 @@ async def _request(method: str, path: str, *, params: dict | None = None,
             ) as resp:
                 text = await resp.text()
                 status = resp.status
+                _log.append((time.time(), _path_key(url), status))
                 if status == 429:
                     wait_429 = _retry_after(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
@@ -202,6 +230,8 @@ async def _request(method: str, path: str, *, params: dict | None = None,
         logger.error("MoySklad xato %s (%s): %s", status, path, text[:500])
         if status == 404:
             raise MoySkladNotFound(_STATUS_MESSAGES[404])
+        if status == 429:
+            raise MoySkladRateLimit(_STATUS_MESSAGES[429])
         if status in _STATUS_MESSAGES:
             raise MoySkladError(_STATUS_MESSAGES[status])
         if status in (502, 503, 504):

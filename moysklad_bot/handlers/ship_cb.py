@@ -9,7 +9,7 @@ import html
 import logging
 
 from aiogram import Router, F
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.types import Message, CallbackQuery, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -230,6 +230,27 @@ def _mask(url: str) -> str:
 
 def _ours(row: dict) -> bool:
     return bool(config.WEBAPP_URL) and (row.get("url") or "").startswith(f"{config.WEBAPP_URL}/ms-webhook")
+
+
+@router.message(Command("otgruzka_qayta"), IsAdmin())
+async def cmd_ship_retry(message: Message, command: CommandObject | None = None):
+    """MoySklad band bo'lgani (429) yoki boshqa xato tufayli tayyorlanmagan otgruzkalarni qayta urinish.
+    /otgruzka_qayta — navbatdagi hammasi; /otgruzka_qayta <zakaz id> ... — faqat shular."""
+    from webapp import ship_api
+    ids = [x for x in ((command.args if command else "") or "").replace(",", " ").split() if len(x) >= 30]
+    rows = ship_api.retry_list()
+    if not ids and not rows:
+        await message.answer("✅ Tayyorlanmay qolgan otgruzka yo'q.")
+        return
+    todo = ids or [r["order_id"] for r in rows]
+    await message.answer(f"🔁 {len(todo)} ta zakaz qayta tekshirilmoqda… Natija alohida xabar bo'lib keladi.")
+    await ship_api.retry_orders(message.bot, todo)
+    left = [r for r in ship_api.retry_list() if r["order_id"] in todo]
+    if left:
+        await message.answer("⏳ Hali tayyorlanmagan: " + ", ".join(f"<code>{html.escape(r['order_id'])}</code>" for r in left)
+                             + "\nMoySklad band bo'lsa bot o'zi yana urinadi.")
+    else:
+        await message.answer("✅ Hammasi tekshirildi.")
 
 
 @router.message(Command("shablonlar"), IsAdmin())

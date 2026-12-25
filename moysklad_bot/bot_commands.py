@@ -34,6 +34,7 @@ ADMIN_COMMANDS: list[tuple[str, str]] = [
     ("makro", "Makro zakazlari"),
     ("makro_tekshir", "Makro: yangi artikul va filiallar"),
     ("zanjir", "Excel (zanjir) zakazlari holati"),
+    ("otgruzka_qayta", "Tayyorlanmagan otgruzkalarni qayta urinish"),
     ("guruhlar", "Zakaz guruhlari, rejim va profillar"),
     ("guruh_tanlash", "Zakaz o'qiladigan guruhlarni tanlash"),
     ("guruh_lugat", "Guruh zakazi: o'rgatilgan nomlar"),

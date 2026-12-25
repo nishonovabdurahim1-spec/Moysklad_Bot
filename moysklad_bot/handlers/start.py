@@ -44,6 +44,7 @@ HELP = (
     "/filiallar — Feed Up filiallari: kod → MoySklad'dagi nom\n"
     "/makro — Makro zakazlari · /makro_tekshir — yangi artikul va filiallar\n"
     "/zanjir — Excel zakazlari holati (faylni shunchaki yuboring)\n"
+    "/otgruzka_qayta — MoySklad band bo'lib tayyorlanmagan otgruzkalarni qayta urinish\n"
     "/quti — «1 quti = nechta dona» ni o'rgatish\n\n"
     "<b>Telegram guruh zakazlari:</b>\n"
     "/guruhlar — guruhlar, rejim va profillar · /guruh_tanlash — guruhni yoqish/o'chirish\n"

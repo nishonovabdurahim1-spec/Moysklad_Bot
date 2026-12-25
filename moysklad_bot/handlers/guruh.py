@@ -710,6 +710,7 @@ async def cmd_status(message: Message):
         else:
             lines.append(f"🧠 {name}: ❌ {_ago(st['t'])}: {esc(st['error'])}")
     lines.append(f"⚙️ Rejim: {MODE_NAMES[config.GROUP_ORDER_MODE]}")
+    lines += ms_lines()
     cached = _checks.get("res") if time.time() - _checks.get("t", 0) < CHECK_TTL else None
     if cached:
         await message.answer("\n".join(lines + cached + [f"<i>(sinov {_ago(_checks['t'])})</i>"]),
@@ -723,6 +724,29 @@ async def cmd_status(message: Message):
         await sent.edit_text(text, disable_web_page_preview=True)
     except Exception:
         await message.answer(text, disable_web_page_preview=True)
+
+
+def ms_lines() -> list[str]:
+    """MoySklad so'rovlari (so'nggi 10 daqiqa) va tayyorlanmay qolgan otgruzkalar."""
+    import moysklad_api
+    out = []
+    st = moysklad_api.stats(10)
+    top = ", ".join(f"{esc(k)} {n}" for k, n in st["top"])
+    warn = f", ❗ 429: {st['r429']} ta" if st["r429"] else ""
+    out.append(f"🏬 MoySklad (10 daqiqa): {st['total']} ta so'rov{warn}" + (f" — {top}" if top else ""))
+    if st["r429"] and st["total"] < 300:
+        out.append("    429 bo'lsa-yu so'rov kam bo'lsa: shu MoySklad hisobini boshqa dastur ham ishlatyapti "
+                   "(limit butun hisobga umumiy).")
+    try:
+        from webapp import ship_api
+        rows = ship_api.retry_list()
+    except Exception:
+        rows = []
+    if rows:
+        wait = sum(1 for r in rows if r.get("status") == "kutmoqda")
+        fail = len(rows) - wait
+        out.append(f"📦 Otgruzka navbati: {wait} ta o'zi qayta urinadi, {fail} ta tayyorlanmadi — /otgruzka_qayta")
+    return out
 
 
 CHECK_TTL = 300          # AI/ovoz sinovi natijasi 5 daqiqa saqlanadi (/oqish har safar 20 soniya kutmasin)

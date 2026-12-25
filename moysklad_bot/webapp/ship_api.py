@@ -494,21 +494,109 @@ async def _notify(bot, text: str, order_id: str | None = None) -> None:
             logger.exception("Ishchiga (%s) xabar yuborib bo'lmadi", wid)
 
 
-async def handle_order(bot, order_id: str) -> None:
+RATE_RETRY_DELAYS = (30, 60, 120, 300, 600)   # 429 bo'lsa: shuncha soniyadan keyin qayta (jami ~18 daqiqa)
+_rate_retry: dict[str, int] = {}              # zakaz -> nechanchi qayta urinish navbatda
+RETRY_PREFIX = "ship_retry:"                  # bazada: qayta urinish kutayotgan / tayyorlanmagan zakazlar
+
+
+def _mark(order_id: str, status: str, attempt: int = 0, error: str = "") -> None:
+    import json as _json
+    try:
+        database.vil_meta_set(RETRY_PREFIX + order_id, _json.dumps(
+            {"status": status, "attempt": attempt, "error": error[:200], "t": int(time.time())}, ensure_ascii=False))
+    except Exception:
+        logger.exception("Otgruzka navbatini saqlab bo'lmadi")
+
+
+def _unmark(order_id: str) -> None:
+    try:
+        with database._conn() as conn:
+            conn.execute("DELETE FROM vil_meta WHERE k = ?", (RETRY_PREFIX + order_id,))
+    except Exception:
+        logger.exception("Otgruzka navbatidan o'chirib bo'lmadi")
+
+
+def retry_list() -> list[dict]:
+    """Bazadagi navbat: [{order_id, status (kutmoqda|tayyorlanmadi), attempt, error, t}] — eng yangisi birinchi."""
+    import json as _json
+    out = []
+    for k, v in database.vil_meta_prefixed(RETRY_PREFIX).items():
+        try:
+            d = _json.loads(v)
+        except ValueError:
+            continue
+        out.append({"order_id": k[len(RETRY_PREFIX):], **d})
+    return sorted(out, key=lambda x: -x.get("t", 0))
+
+
+async def handle_order(bot, order_id: str, attempt: int = 0) -> None:
     async with autoship.order_lock(order_id):
         try:
             text = await autoship.check_order(order_id)
+        except api.MoySkladRateLimit as e:
+            if attempt < len(RATE_RETRY_DELAYS):        # MoySklad band — xato emas: navbatga qo'yiladi
+                delay = RATE_RETRY_DELAYS[attempt]
+                logger.warning("Buyurtma %s: MoySklad 429, %s s dan keyin qayta (%s/%s)",
+                               order_id, delay, attempt + 1, len(RATE_RETRY_DELAYS))
+                _mark(order_id, "kutmoqda", attempt + 1, str(e))
+                _schedule_retry(bot, order_id, attempt + 1, delay)
+                return
+            await _fail(bot, order_id, f"{e} {len(RATE_RETRY_DELAYS)} marta qayta urinildi.")
+            return
         except Exception as e:
             logger.exception("Buyurtma %s ni tekshirishda xato", order_id)
-            msg = str(e)
-            if bot is not None and _last_error.get(order_id) != msg:
-                _last_error[order_id] = msg
-                await _notify(bot, f"⚠️ Buyurtma <code>{order_id}</code> bo'yicha otgruzka "
-                                   f"tayyorlanmadi:\n{html.escape(msg)}")
+            await _fail(bot, order_id, str(e))
             return
         _last_error.pop(order_id, None)
+        _rate_retry.pop(order_id, None)
+        _unmark(order_id)
         if text and bot is not None:
             await _notify(bot, text, order_id)
+
+
+def _schedule_retry(bot, order_id: str, attempt: int, delay: float) -> None:
+    if _rate_retry.get(order_id, 0) >= attempt:        # shu zakaz allaqachon navbatda
+        return
+    _rate_retry[order_id] = attempt
+
+    async def later():
+        await asyncio.sleep(delay)
+        if _rate_retry.get(order_id) == attempt:
+            await handle_order(bot, order_id, attempt)
+    task = asyncio.create_task(later())
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+async def _fail(bot, order_id: str, msg: str) -> None:
+    _rate_retry.pop(order_id, None)
+    _mark(order_id, "tayyorlanmadi", 0, msg)
+    if bot is not None and _last_error.get(order_id) != msg:
+        _last_error[order_id] = msg
+        await _notify(bot, f"⚠️ Buyurtma <code>{order_id}</code> bo'yicha otgruzka "
+                           f"tayyorlanmadi:\n{html.escape(msg)}\n\nQayta urinish: /otgruzka_qayta "
+                           "(yoki MoySklad'da zakaz holatini o'zgartirib, yana «Собран» qiling).")
+
+
+async def retry_orders(bot, ids: list[str] | None = None) -> list[str]:
+    """Berilgan (yoki navbatdagi hamma) zakazlarni qayta tekshiradi, bittadan, oraliq bilan. Qaytaradi: id lar."""
+    ids = ids or [r["order_id"] for r in retry_list()]
+    for i, oid in enumerate(ids):
+        _rate_retry.pop(oid, None)
+        _last_error.pop(oid, None)
+        if i:
+            await asyncio.sleep(2)
+        await handle_order(bot, oid)
+    return ids
+
+
+async def resume_pending(bot, delay: float = 60) -> None:
+    """Bot qayta ishga tushganda: navbatda qolgan zakazlar bir daqiqadan keyin qayta tekshiriladi."""
+    await asyncio.sleep(delay)
+    pend = [r["order_id"] for r in retry_list() if r.get("status") == "kutmoqda"]
+    if pend:
+        logger.info("Otgruzka navbati: %d ta zakaz qayta tekshiriladi", len(pend))
+        await retry_orders(bot, pend)
 
 
 _announced: set[str] = set()      # yangi zakaz haqida xabar allaqachon yuborilganlar (takrorlanmasin)
@@ -619,7 +707,14 @@ async def run_auto_ship(bot) -> int:
 
 
 async def _poll_loop(bot) -> None:
+    rounds = 0
     while True:
+        rounds += 1
+        if rounds == 4:                            # ~1 daqiqadan keyin: 429 tufayli navbatda qolgan otgruzkalar
+            try:
+                await resume_pending(bot, delay=0)
+            except Exception as e:
+                logger.warning("Otgruzka navbatini qayta tekshirib bo'lmadi: %s", e)
         try:
             await check_new_orders(bot)
             await run_auto_ship(bot)
